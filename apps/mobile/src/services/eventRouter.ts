@@ -4,15 +4,19 @@ import type { ChatMessage } from '@/types/chat'
 import type { BridgeEvent } from '@/types/events'
 import type { AgentType, OptionItem, TerminalLine } from '@/types/session'
 
-let lineCounter = 0
+let seqCounter = 0
+
+function nextSeqId(prefix: string): string {
+  seqCounter += 1
+  return `${prefix}_${seqCounter}_${Date.now()}`
+}
 
 export function targetSession(sessionId?: string): string {
   return sessionId ?? '_global'
 }
 
 function nextLineId(): string {
-  lineCounter += 1
-  return `l_${lineCounter}_${Date.now()}`
+  return nextSeqId('l')
 }
 
 function nowLine(
@@ -226,7 +230,7 @@ export function routeEvent(event: BridgeEvent): void {
       const sid = targetSession(event.sessionId)
       const chatType = event.role === 'user' ? 'user' : 'assistant'
       session.appendChatMessage(sid, {
-        id: `chat_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        id: nextSeqId('chat'),
         type: chatType,
         text: event.text,
         sessionId: sid,
@@ -237,7 +241,7 @@ export function routeEvent(event: BridgeEvent): void {
     case 'chat-thinking': {
       const sid = targetSession(event.sessionId)
       session.appendChatMessage(sid, {
-        id: `chat_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        id: nextSeqId('chat'),
         type: 'thinking',
         text: event.text,
         sessionId: sid,
@@ -248,7 +252,7 @@ export function routeEvent(event: BridgeEvent): void {
     case 'chat-tool-call': {
       const sid = targetSession(event.sessionId)
       session.appendChatMessage(sid, {
-        id: `chat_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        id: nextSeqId('chat'),
         type: 'tool-call',
         toolName: event.name,
         toolInput: event.input,
@@ -260,7 +264,7 @@ export function routeEvent(event: BridgeEvent): void {
     case 'chat-tool-result': {
       const sid = targetSession(event.sessionId)
       session.appendChatMessage(sid, {
-        id: `chat_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        id: nextSeqId('chat'),
         type: 'tool-result',
         toolUseId: event.toolUseId,
         content: event.content,
@@ -273,7 +277,7 @@ export function routeEvent(event: BridgeEvent): void {
     case 'chat-progress': {
       const sid = targetSession(event.sessionId)
       session.appendChatMessage(sid, {
-        id: `chat_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        id: nextSeqId('chat'),
         type: 'progress',
         hookEvent: event.hookEvent,
         hookName: event.hookName,

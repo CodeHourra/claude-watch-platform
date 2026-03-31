@@ -110,10 +110,6 @@ pub async fn handle_cw_register(
             .get(&session_id)
             .map(|s| s.created_at)
             .unwrap_or(now);
-        let pty = inner
-            .sessions
-            .get(&session_id)
-            .and_then(|s| s.pty.clone());
         inner.sessions.insert(
             session_id,
             SessionSlot {
@@ -123,7 +119,7 @@ pub async fn handle_cw_register(
                 folder_name: folder.clone(),
                 state: "running".into(),
                 created_at,
-                pty,
+                pty: None,
                 cw: Some(cw),
             },
         );
