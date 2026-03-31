@@ -131,16 +131,19 @@ use serde_json::{json, Value};
 use std::net::SocketAddr;
 use uuid::Uuid;
 
-fn is_localhost(headers: &HeaderMap) -> bool {
-    // axum 的 ConnectInfo 或 x-forwarded-for 校验
-    // 简化实现：/cw/* 路由仅在 bind 0.0.0.0 时通过 middleware 限制
-    true
+/// 校验请求来源为回环地址（IPv4 127.0.0.1 或 IPv6 ::1）
+fn require_localhost(addr: &SocketAddr) -> bool {
+    addr.ip().is_loopback()
 }
 
 pub async fn handle_cw_register(
+    axum::extract::ConnectInfo(addr): axum::extract::ConnectInfo<SocketAddr>,
     State(st): State<HttpState>,
     Json(body): Json<Value>,
 ) -> impl IntoResponse {
+    if !require_localhost(&addr) {
+        return (StatusCode::FORBIDDEN, Json(json!({ "error": "localhost only" }))).into_response();
+    }
     let session_id = body.get("sessionId")
         .and_then(|v| v.as_str())
         .and_then(|s| Uuid::parse_str(s).ok());
@@ -265,6 +268,12 @@ pub async fn handle_cw_heartbeat(
 .route("/cw/heartbeat", post(cw_routes::handle_cw_heartbeat))
 ```
 
+同时确保 `axum::serve` 时启用 `ConnectInfo`（`into_make_service_with_connect_info::<SocketAddr>()`），以便 cw 路由中获取客户端 IP。在 `serve()` 函数中修改：
+
+```rust
+axum::serve(listener, app.into_make_service_with_connect_info::<SocketAddr>()).await
+```
+
 - [ ] **Step 3: 在 lib.rs 中声明 mod cw_routes**
 
 - [ ] **Step 4: 编译验证**
@@ -357,6 +366,8 @@ if slot.pty.is_none() {
 
 注意：在 `handle_command` 中检查 session 时，优先级为 `pty > cw > one-shot fallback`。
 
+如果 cw socket 写入失败（ECONNREFUSED/ENOENT），除了返回 500，还应标记 session 为 `ended`，清理残留 socket 文件，并推送 SSE 通知 iOS。
+
 - [ ] **Step 3: 在 lib.rs 中声明 mod cw_socket**
 
 - [ ] **Step 4: 编译验证**
@@ -447,9 +458,17 @@ name = "cw"
 path = "src/bin/cw.rs"
 
 [dependencies]
-# 新增（如果还没有的话）
+# 新增
 nix = { version = "0.29", features = ["term", "pty", "signal", "process"] }
 ```
+
+同时确认 `tokio` features 中包含 `"net"`（供 UnixStream/UnixListener 使用）。当前缺少该 feature，需在 `[dependencies.tokio]` 的 features 列表中追加 `"net"`：
+
+```toml
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "sync", "time", "fs", "io-util", "process", "net"] }
+```
+
+不需要单独的 `tokio-uds` 依赖（已合并到 tokio 的 `net` feature 中）。
 
 - [ ] **Step 2: 创建 cw.rs 骨架**
 
@@ -543,8 +562,9 @@ match unsafe { fork() }.expect("cw: fork failed") {
             close(slave.as_raw_fd()).ok();
         }
 
-        // Set terminal size
-        // ... (use nix::pty::Winsize + ioctl TIOCSWINSZ)
+        // Set TERM and terminal size
+        std::env::set_var("TERM", "xterm-256color");
+        // use nix::pty::Winsize + ioctl TIOCSWINSZ to set initial window size
 
         let bin = CString::new(agent.as_str()).unwrap();
         let mut c_args: Vec<CString> = vec![bin.clone()];
@@ -567,8 +587,9 @@ Run: `cd apps/bridge/src-tauri && cargo build --bin cw`
 
 - [ ] **Step 3: 手动测试**
 
-Run: `./target/debug/cw echo hello`
-Expected: 打印 "hello" 并退出
+临时注释掉 agent 校验（或添加 `--raw` flag），测试 PTY 基础能力：
+Run: `./target/debug/cw claude --help`（如果 claude 已安装）
+Expected: 显示 claude 的帮助信息并退出
 
 - [ ] **Step 4: Commit**
 
@@ -603,8 +624,9 @@ git add -A && git commit -m "feat(cw): PTY pair 创建 + fork/exec 子进程"
 
 - [ ] **Step 4: 手动测试**
 
-Run: `./target/debug/cw /bin/bash`
-Expected: 得到一个正常交互的 bash shell，Ctrl+C/Ctrl+Z 正常工作，退出后终端恢复正常
+Run: `./target/debug/cw claude`（如果 claude 已安装）
+Expected: 得到一个正常的 Claude CLI 交互界面，颜色正常，Ctrl+C 工作，退出后终端恢复。
+备选：临时添加 debug 模式允许 `cw --raw /bin/bash` 测试基础 PTY 功能。
 
 - [ ] **Step 5: Commit**
 
@@ -676,7 +698,8 @@ git add -A && git commit -m "feat(cw): Unix domain socket 服务端（远程输�
 
 - [ ] **Step 5: 注册循环容错**
 
-Bridge 不可用时不影响 Claude 使用，后台静默重试。
+Bridge 不可用时不影响 Claude 使用，后台每 **3 秒**静默重试（与 spec 一致）。
+心跳失败时回退到发现 + 重注册循环，同样 3 秒间隔。
 
 - [ ] **Step 6: 手动集成测试**
 
@@ -788,6 +811,20 @@ git add -A && git commit -m "feat(bridge): Claude JSONL watcher（增量读取 +
 
 - [ ] **Step 1: 实现 install/uninstall/status commands**
 
+**前置步骤：配置 cw 二进制打包**
+
+在 `tauri.conf.json` 的 `bundle` 中添加资源配置，将编译好的 `cw` 二进制纳入 app bundle：
+
+```json
+"bundle": {
+  "resources": ["binaries/cw"]
+}
+```
+
+构建流程中需在 `cargo build --bin cw` 后将产物复制到 `src-tauri/binaries/cw`。
+
+**Tauri commands 实现：**
+
 ```rust
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -799,10 +836,21 @@ pub struct CwInstallStatus {
 
 #[tauri::command]
 pub async fn install_cw_cmd(app: tauri::AppHandle) -> Result<CwInstallStatus, String> {
-    // 从 app resource 中获取 cw 二进制
-    // 复制到 ~/.local/bin/cw
-    // chmod +x
-    // 返回状态
+    let resource = app.path().resource_dir()
+        .map_err(|e| e.to_string())?
+        .join("binaries/cw");
+    let target = dirs::home_dir().unwrap().join(".local/bin/cw");
+    if let Some(parent) = target.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+    }
+    std::fs::copy(&resource, &target).map_err(|e| e.to_string())?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&target, std::fs::Permissions::from_mode(0o755))
+            .map_err(|e| e.to_string())?;
+    }
+    get_cw_status_cmd().await
 }
 
 #[tauri::command]
@@ -817,7 +865,7 @@ pub async fn get_cw_status_cmd() -> Result<CwInstallStatus, String> {
     Ok(CwInstallStatus {
         installed: target.exists(),
         path: if target.exists() { Some(target.display().to_string()) } else { None },
-        version_match: true, // TODO: 版本检查
+        version_match: true, // TODO: 版本比较
     })
 }
 ```
@@ -983,9 +1031,11 @@ git add -A && git commit -m "feat(mobile): ChatMessageCard + ChatMessageList 组
 
 - [ ] **Step 3: Terminal 模式保留现有 TerminalView**
 
+注意：`cw` 注册的 session（Bridge 无 PTY 读句柄）应禁用 Terminal Tab。通过检查 session 来源（是否有 `pty-output` 数据或 session metadata）决定 Tab 可用性。
+
 - [ ] **Step 4: 默认模式选择逻辑**
 
-有 chatMessages 数据时默认 Chat，否则 Terminal。
+有 chatMessages 数据时默认 Chat，否则 Terminal。`cw` 会话强制 Chat only。
 
 - [ ] **Step 5: Commit**
 
