@@ -1,0 +1,72 @@
+//! Tauri IPC (dashboard).
+
+use crate::hooks::{self, HookStatus};
+use crate::pairing;
+use crate::sessions::get_sessions_snapshot;
+use crate::state::{BridgeState, SessionSnapshot};
+use serde::Serialize;
+use std::ops::Deref;
+use std::sync::Arc;
+use tauri::State;
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AppStatus {
+    pub bridge_id: String,
+    pub port: u16,
+    pub pairing_code: String,
+    pub bridge_state: String,
+    pub sse_clients: usize,
+    pub event_buffer_size: usize,
+    pub pending_permissions: usize,
+}
+
+#[tauri::command]
+pub async fn get_status(bridge: State<'_, Arc<BridgeState>>) -> Result<AppStatus, String> {
+    let pairing = pairing::get_pairing_code_or_empty(bridge.deref()).await;
+    let inner = bridge.inner.read().await;
+    Ok(AppStatus {
+        bridge_id: inner.bridge_id.to_string(),
+        port: inner.bound_port,
+        pairing_code: pairing,
+        bridge_state: inner.bridge_state.clone(),
+        sse_clients: bridge.sse.client_count(),
+        event_buffer_size: bridge.sse.buffer_len(),
+        pending_permissions: inner.pending_permission_tx.len() + inner.codex_synthetic_permissions.len(),
+    })
+}
+
+#[tauri::command]
+pub async fn get_sessions(bridge: State<'_, Arc<BridgeState>>) -> Result<Vec<SessionSnapshot>, String> {
+    let inner = bridge.inner.read().await;
+    Ok(get_sessions_snapshot(&inner))
+}
+
+#[tauri::command]
+pub async fn get_pairing_code(bridge: State<'_, Arc<BridgeState>>) -> Result<String, String> {
+    Ok(pairing::ensure_pairing_code(bridge.deref()).await)
+}
+
+#[tauri::command]
+pub async fn install_hooks_cmd(bridge: State<'_, Arc<BridgeState>>) -> Result<HookStatus, String> {
+    let port = {
+        let inner = bridge.inner.read().await;
+        inner.bound_port
+    };
+    hooks::install_hooks(port).map_err(|e| e.to_string())?;
+    Ok(hooks::get_hooks_status(port))
+}
+
+#[tauri::command]
+pub async fn uninstall_hooks_cmd() -> Result<(), String> {
+    hooks::uninstall_hooks().map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn get_hooks_status_cmd(bridge: State<'_, Arc<BridgeState>>) -> Result<HookStatus, String> {
+    let port = {
+        let inner = bridge.inner.read().await;
+        inner.bound_port
+    };
+    Ok(hooks::get_hooks_status(port))
+}

@@ -1,0 +1,88 @@
+import { create } from 'zustand'
+import type { ConnectionStatus, SseState } from '@/types/session'
+import { bridgeService } from '@/services/bridgeService'
+
+interface ConnectionState {
+  status: ConnectionStatus
+  bridgeURL: string
+  machineName: string
+  lastConnected: number | null
+  networkReachable: boolean
+  sseState: SseState
+
+  pair: (code: string, baseURL: string) => Promise<void>
+  unpair: () => Promise<void>
+  setNetworkReachable: (reachable: boolean) => void
+  setSseState: (state: SseState) => void
+  loadSavedState: () => Promise<void>
+  reset: () => void
+}
+
+const initialState = {
+  status: 'unpaired' as ConnectionStatus,
+  bridgeURL: '',
+  machineName: '',
+  lastConnected: null as number | null,
+  networkReachable: true,
+  sseState: 'disconnected' as SseState,
+}
+
+export const useConnectionStore = create<ConnectionState>()((set) => ({
+  ...initialState,
+
+  pair: async (code, baseURL) => {
+    set({ status: 'connecting' })
+    try {
+      await bridgeService.pair(baseURL, code)
+      set({
+        status: 'paired',
+        bridgeURL: bridgeService.getBaseURL(),
+      })
+    } catch (err) {
+      set({ status: 'unpaired' })
+      throw err
+    }
+  },
+
+  unpair: async () => {
+    await bridgeService.unpair()
+    set({ ...initialState })
+  },
+
+  setNetworkReachable: (reachable) => {
+    set({ networkReachable: reachable })
+  },
+
+  setSseState: (sseState) => {
+    let status: ConnectionStatus
+    switch (sseState) {
+      case 'connected':
+        status = 'connected'
+        break
+      case 'disconnected':
+        status = 'disconnected'
+        break
+      default:
+        status = 'connecting'
+    }
+    set((prev) => ({
+      sseState,
+      status,
+      lastConnected: sseState === 'connected' ? Date.now() : prev.lastConnected,
+    }))
+  },
+
+  loadSavedState: async () => {
+    await bridgeService.loadCredentials()
+    if (bridgeService.isPaired()) {
+      set({
+        status: 'paired',
+        bridgeURL: bridgeService.getBaseURL(),
+      })
+    }
+  },
+
+  reset: () => {
+    set({ ...initialState })
+  },
+}))

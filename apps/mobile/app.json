@@ -1,0 +1,58 @@
+{
+  "expo": {
+    "name": "Agent Watch",
+    "slug": "claude-helper",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "automatic",
+    "scheme": "agent-watch",
+    "platforms": [
+      "ios"
+    ],
+    "splash": {
+      "image": "./assets/splash-icon.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#ffffff"
+    },
+    "ios": {
+      "supportsTablet": false,
+      "bundleIdentifier": "com.shobhit.claudewatch",
+      "infoPlist": {
+        "NSBonjourServices": [
+          "_claude-watch._tcp"
+        ],
+        "NSLocalNetworkUsageDescription": "Agent Watch uses the local network to discover and connect to Claude Code bridge servers.",
+        "UIBackgroundModes": [
+          "fetch",
+          "remote-notification"
+        ],
+        "ITSAppUsesNonExemptEncryption": false
+      }
+    },
+    "plugins": [
+      [
+        "expo-router",
+        {
+          "origin": "https://agent-watch.dev"
+        }
+      ],
+      "expo-secure-store",
+      [
+        "expo-notifications",
+        {
+          "sounds": []
+        }
+      ]
+    ],
+    "extra": {
+      "router": {
+        "origin": "https://agent-watch.dev"
+      },
+      "eas": {
+        "projectId": "95a81847-7154-4b44-96f9-968794d002f4"
+      }
+    },
+    "owner": "stevelius-organization"
+  }
+}

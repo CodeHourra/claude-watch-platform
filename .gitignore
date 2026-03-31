@@ -1,0 +1,43 @@
+# === OS ===
+.DS_Store
+Thumbs.db
+
+# === Editor / IDE ===
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+
+# === Node ===
+node_modules/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# === Rust / Cargo ===
+target/
+
+# === Expo / React Native ===
+.expo/
+web-build/
+*.jks
+*.p8
+*.p12
+*.key
+*.mobileprovision
+*.pem
+
+# === Build outputs ===
+dist/
+dist-ssr/
+*.local
+
+# === Env ===
+.env
+.env*.local
+
+# === Misc ===
+*.tsbuildinfo
+.metro-health-check*
