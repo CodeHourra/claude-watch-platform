@@ -3,6 +3,7 @@
 mod binaries;
 mod codex_monitor;
 mod commands;
+mod cw_routes;
 mod discovery;
 mod hooks;
 mod pairing;

@@ -12,7 +12,7 @@ use tokio::process::Command;
 use tokio::sync::Mutex;
 use uuid::Uuid;
 
-fn folder_name(cwd: &PathBuf) -> String {
+pub(crate) fn folder_name(cwd: &PathBuf) -> String {
     cwd.file_name()
         .and_then(|s| s.to_str())
         .map(String::from)

@@ -1,6 +1,7 @@
 //! axum HTTP server (Node `server.js` protocol).
 
 use crate::codex_monitor;
+use crate::cw_routes;
 use crate::pairing::{self, PairingError};
 use crate::sessions::{
     self, find_most_recent_active_id, find_most_recent_running_id, get_sessions_snapshot,
@@ -54,7 +55,11 @@ pub async fn bind_first_available(
 
 pub async fn serve(bridge: Arc<BridgeState>, listener: tokio::net::TcpListener) -> Result<(), std::io::Error> {
     let app = router(bridge);
-    axum::serve(listener, app).await
+    axum::serve(
+        listener,
+        app.into_make_service_with_connect_info::<SocketAddr>(),
+    )
+    .await
 }
 
 async fn handle_pair(
@@ -722,6 +727,9 @@ pub fn router(bridge: Arc<BridgeState>) -> axum::Router {
         .route("/hooks/stop", post(handle_hook_stop))
         .route("/hooks/task-complete", post(handle_hook_task_complete))
         .route("/hooks/error", post(handle_hook_error))
+        .route("/cw/register", post(cw_routes::handle_cw_register))
+        .route("/cw/unregister", post(cw_routes::handle_cw_unregister))
+        .route("/cw/heartbeat", post(cw_routes::handle_cw_heartbeat))
         .layer(
             tower_http::cors::CorsLayer::new()
                 .allow_origin(tower_http::cors::Any)
