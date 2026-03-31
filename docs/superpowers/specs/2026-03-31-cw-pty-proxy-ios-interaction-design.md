@@ -99,7 +99,8 @@ cw --bridge 127.0.0.1:7860 claude  # 手动指定 Bridge 地址
 
 1. **发现 Bridge**：`--bridge` 参数 > `CW_BRIDGE` 环境变量 > 扫描端口 7860-7869
    - 扫描时验证目标是 CW Bridge：`GET /status` 检查响应中包含 `bridgeId` 字段
-   - 非 Bridge 服务会返回非预期响应，跳过该端口继续扫描
+   - 非 Bridge 服务会返回非预期响应（非 JSON / 无 bridgeId），跳过该端口继续扫描
+   - 设计假设：此验证仅防止误连非 Bridge 服务，不构成强身份校验；安全性依赖局域网信任模型
 2. **创建 PTY pair**：master 由 cw 持有，slave 给 Claude 进程
 3. **Spawn Claude**：连接 slave 端，透传所有参数，设置 `TERM=xterm-256color`
 4. **创建 Unix socket**：路径 `/tmp/cw-<session_id>.sock`
@@ -154,7 +155,7 @@ POST /cw/unregister   - cw 会话注销
 POST /cw/heartbeat    - cw 心跳保活
 ```
 
-认证策略：`/cw/*` 路由仅限 localhost 调用（`cw` 进程运行在同一台机器）。通过 axum 中间件校验请求来源 IP 为 `127.0.0.1`，不要求 Bearer token。这与 Claude hooks 回调到 `127.0.0.1` 的安全模型一致。
+认证策略：`/cw/*` 路由仅限 localhost 调用（`cw` 进程运行在同一台机器）。通过 axum 中间件校验请求来源 IP 为回环地址（`addr.is_loopback()`，同时覆盖 IPv4 `127.0.0.1` 和 IPv6 `::1`），不要求 Bearer token。这与 Claude hooks 回调到本机的安全模型一致。
 
 #### `POST /cw/register`
 
@@ -282,7 +283,7 @@ Claude CLI 的 project key 由绝对路径编码而来（如 `/Users/steve/proje
 
 参照 `codex_monitor.rs` 的 `read_codex_session_file_delta` 模式：
 
-1. 扫描 `~/.claude/projects/` 下最近修改的 JSONL 文件（限制 25 个）
+1. 遍历 `~/.claude/projects/` 下所有子目录，按修改时间排序，**统一取最近 25 个 JSONL 文件**（初始化和增量轮询共用此上限，避免两套逻辑不一致）
 2. 记录每个文件的读取偏移量（offset）和行缓冲余量（remainder）
 3. 读取新增部分，按 `\n` 分行解析
 4. 将 JSONL 条目转换为 SSE 事件推送
