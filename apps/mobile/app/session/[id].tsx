@@ -1,5 +1,6 @@
-import React, { useCallback } from 'react'
+import React, { useCallback, useState } from 'react'
 import {
+  KeyboardAvoidingView,
   Platform,
   Pressable,
   StyleSheet,
@@ -11,8 +12,11 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useSessionStore } from '@/stores/sessionStore'
 import { ApprovalSheet } from '@/components/ApprovalSheet'
 import { TerminalView } from '@/components/TerminalView'
+import { ChatMessageList } from '@/components/ChatMessageList'
+import { ChatInput } from '@/components/ChatInput'
 import type { AgentType, SessionActivity } from '@/types/session'
 
+type ViewMode = 'chat' | 'terminal'
 
 const agentConfig: Record<AgentType, { letter: string; color: string }> = {
   claude: { letter: 'C', color: '#f97316' },
@@ -20,7 +24,10 @@ const agentConfig: Record<AgentType, { letter: string; color: string }> = {
   gemini: { letter: 'G', color: '#22d3ee' },
 }
 
-const activityLabels: Record<SessionActivity, { label: string; bg: string; fg: string }> = {
+const activityLabels: Record<
+  SessionActivity,
+  { label: string; bg: string; fg: string }
+> = {
   running: { label: 'Running', bg: '#166534', fg: '#4ade80' },
   waitingApproval: { label: 'Approval', bg: '#92400e', fg: '#fbbf24' },
   ended: { label: 'Ended', bg: '#3f3f46', fg: '#a1a1aa' },
@@ -45,13 +52,69 @@ function AgentIcon({ agent }: { agent: AgentType }) {
   )
 }
 
+function ModeTabs({
+  mode,
+  onChangeMode,
+  terminalDisabled,
+}: {
+  mode: ViewMode
+  onChangeMode: (m: ViewMode) => void
+  terminalDisabled: boolean
+}) {
+  return (
+    <View style={styles.tabBar}>
+      <Pressable
+        style={[styles.tab, mode === 'chat' && styles.tabActive]}
+        onPress={() => onChangeMode('chat')}
+      >
+        <Text
+          style={[styles.tabText, mode === 'chat' && styles.tabTextActive]}
+        >
+          💬 Chat
+        </Text>
+      </Pressable>
+      <Pressable
+        style={[
+          styles.tab,
+          mode === 'terminal' && styles.tabActive,
+          terminalDisabled && styles.tabDisabled,
+        ]}
+        onPress={() => !terminalDisabled && onChangeMode('terminal')}
+        disabled={terminalDisabled}
+      >
+        <Text
+          style={[
+            styles.tabText,
+            mode === 'terminal' && styles.tabTextActive,
+            terminalDisabled && styles.tabTextDisabled,
+          ]}
+        >
+          🖥 Terminal
+        </Text>
+      </Pressable>
+    </View>
+  )
+}
+
 export default function SessionDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>()
   const insets = useSafeAreaInsets()
   const session = useSessionStore(
     useCallback((s) => s.sessions.get(id ?? ''), [id]),
   )
+  const chatMessages = useSessionStore(
+    useCallback((s) => s.chatMessages.get(id ?? ''), [id]),
+  )
   const clearLines = useSessionStore((s) => s.clearLines)
+
+  const hasChatData = (chatMessages?.length ?? 0) > 0
+  const hasTerminalData = (session?.lines.length ?? 0) > 0
+
+  const isCwSession = session != null && !hasTerminalData && hasChatData
+  const defaultMode: ViewMode = hasChatData || isCwSession ? 'chat' : 'terminal'
+
+  const [mode, setMode] = useState<ViewMode>(defaultMode)
+  const isEnded = session?.activity === 'ended'
 
   if (!session) {
     return (
@@ -68,7 +131,11 @@ export default function SessionDetailScreen() {
   }
 
   return (
-    <View style={[styles.root, { paddingTop: insets.top }]}>
+    <KeyboardAvoidingView
+      style={[styles.root, { paddingTop: insets.top }]}
+      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      keyboardVerticalOffset={0}
+    >
       {/* Header */}
       <View style={styles.header}>
         <Pressable onPress={() => router.back()} hitSlop={12}>
@@ -89,19 +156,45 @@ export default function SessionDetailScreen() {
         <StatusBadge activity={session.activity} />
       </View>
 
-      {/* Terminal */}
-      <TerminalView sessionId={session.id} />
+      {/* Mode tabs */}
+      <ModeTabs
+        mode={mode}
+        onChangeMode={setMode}
+        terminalDisabled={isCwSession}
+      />
 
-      {/* Toolbar */}
-      <View style={[styles.toolbar, { paddingBottom: Math.max(insets.bottom, 8) }]}>
-        <Pressable onPress={() => clearLines(session.id)} hitSlop={8} style={styles.clearBtn}>
-          <Text style={styles.clearIcon}>🗑</Text>
-        </Pressable>
-        <Text style={styles.toolbarHint}>会话输出 · 只读</Text>
-      </View>
+      {/* Content */}
+      {mode === 'chat' ? (
+        <ChatMessageList sessionId={session.id} />
+      ) : (
+        <TerminalView sessionId={session.id} />
+      )}
+
+      {/* Input / Toolbar */}
+      {mode === 'chat' ? (
+        <View style={{ paddingBottom: Math.max(insets.bottom, 8) }}>
+          <ChatInput sessionId={session.id} disabled={isEnded} />
+        </View>
+      ) : (
+        <View
+          style={[
+            styles.toolbar,
+            { paddingBottom: Math.max(insets.bottom, 8) },
+          ]}
+        >
+          <Pressable
+            onPress={() => clearLines(session.id)}
+            hitSlop={8}
+            style={styles.clearBtn}
+          >
+            <Text style={styles.clearIcon}>🗑</Text>
+          </Pressable>
+          <Text style={styles.toolbarHint}>Terminal output</Text>
+        </View>
+      )}
 
       <ApprovalSheet sessionId={id ?? ''} />
-    </View>
+    </KeyboardAvoidingView>
   )
 }
 
@@ -110,7 +203,6 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: '#0c0c0f',
   },
-  // Empty state
   emptyContainer: {
     flex: 1,
     justifyContent: 'center',
@@ -132,7 +224,6 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: '600',
   },
-  // Header
   header: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -185,7 +276,35 @@ const styles = StyleSheet.create({
     textTransform: 'uppercase',
     letterSpacing: 0.5,
   },
-  // Toolbar
+  tabBar: {
+    flexDirection: 'row',
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: '#27272a',
+  },
+  tab: {
+    flex: 1,
+    paddingVertical: 10,
+    alignItems: 'center',
+    borderBottomWidth: 2,
+    borderBottomColor: 'transparent',
+  },
+  tabActive: {
+    borderBottomColor: '#f97316',
+  },
+  tabDisabled: {
+    opacity: 0.4,
+  },
+  tabText: {
+    color: '#71717a',
+    fontSize: 13,
+    fontWeight: '600',
+  },
+  tabTextActive: {
+    color: '#fafafa',
+  },
+  tabTextDisabled: {
+    color: '#3f3f46',
+  },
   toolbar: {
     flexDirection: 'row',
     alignItems: 'center',
