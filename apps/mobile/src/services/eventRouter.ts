@@ -1,5 +1,6 @@
 import { useApprovalStore } from '@/stores/approvalStore'
 import { useSessionStore } from '@/stores/sessionStore'
+import type { ChatMessage } from '@/types/chat'
 import type { BridgeEvent } from '@/types/events'
 import type { AgentType, OptionItem, TerminalLine } from '@/types/session'
 
@@ -219,6 +220,66 @@ export function routeEvent(event: BridgeEvent): void {
     case 'error': {
       const sid = targetSession(undefined)
       session.appendLine(sid, nowLine(sid, event.error, 'error'))
+      break
+    }
+    case 'chat-message': {
+      const sid = targetSession(event.sessionId)
+      const chatType = event.role === 'user' ? 'user' : 'assistant'
+      session.appendChatMessage(sid, {
+        id: `chat_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        type: chatType,
+        text: event.text,
+        sessionId: sid,
+        timestamp: Date.now(),
+      } as ChatMessage)
+      break
+    }
+    case 'chat-thinking': {
+      const sid = targetSession(event.sessionId)
+      session.appendChatMessage(sid, {
+        id: `chat_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        type: 'thinking',
+        text: event.text,
+        sessionId: sid,
+        timestamp: Date.now(),
+      } as ChatMessage)
+      break
+    }
+    case 'chat-tool-call': {
+      const sid = targetSession(event.sessionId)
+      session.appendChatMessage(sid, {
+        id: `chat_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        type: 'tool-call',
+        toolName: event.name,
+        toolInput: event.input,
+        sessionId: sid,
+        timestamp: Date.now(),
+      } as ChatMessage)
+      break
+    }
+    case 'chat-tool-result': {
+      const sid = targetSession(event.sessionId)
+      session.appendChatMessage(sid, {
+        id: `chat_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        type: 'tool-result',
+        toolUseId: event.toolUseId,
+        content: event.content,
+        isError: event.isError,
+        sessionId: sid,
+        timestamp: Date.now(),
+      } as ChatMessage)
+      break
+    }
+    case 'chat-progress': {
+      const sid = targetSession(event.sessionId)
+      session.appendChatMessage(sid, {
+        id: `chat_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        type: 'progress',
+        hookEvent: event.hookEvent,
+        hookName: event.hookName,
+        sessionId: sid,
+        timestamp: Date.now(),
+      } as ChatMessage)
       break
     }
   }

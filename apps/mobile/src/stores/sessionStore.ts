@@ -1,4 +1,5 @@
 import { create } from 'zustand'
+import type { ChatMessage } from '@/types/chat'
 import type { AgentType, Session, SessionActivity, TerminalLine } from '@/types/session'
 
 const MAX_LINES = 500
@@ -23,6 +24,9 @@ interface SessionState {
   clearEnded: () => void
   setActive: (sessionId: string) => void
   clearLines: (sessionId: string) => void
+  chatMessages: Map<string, ChatMessage[]>
+  appendChatMessage: (sessionId: string, msg: ChatMessage) => void
+  clearChatMessages: (sessionId: string) => void
   reset: () => void
 }
 
@@ -87,6 +91,7 @@ function refreshDisplayNames(sessions: Map<string, Session>): Map<string, Sessio
 export const useSessionStore = create<SessionState>()((set) => ({
   sessions: new Map<string, Session>(),
   activeSessionId: null,
+  chatMessages: new Map<string, ChatMessage[]>(),
 
   upsertSession: (data) => {
     set((state) => {
@@ -211,7 +216,28 @@ export const useSessionStore = create<SessionState>()((set) => ({
     })
   },
 
+  appendChatMessage: (sessionId, msg) => {
+    set((state) => {
+      const updated = new Map(state.chatMessages)
+      const existing = updated.get(sessionId) ?? []
+      let newMessages = [...existing, msg]
+      if (newMessages.length > 500) {
+        newMessages = newMessages.slice(newMessages.length - 500)
+      }
+      updated.set(sessionId, newMessages)
+      return { chatMessages: updated }
+    })
+  },
+
+  clearChatMessages: (sessionId) => {
+    set((state) => {
+      const updated = new Map(state.chatMessages)
+      updated.delete(sessionId)
+      return { chatMessages: updated }
+    })
+  },
+
   reset: () => {
-    set({ sessions: new Map(), activeSessionId: null })
+    set({ sessions: new Map(), activeSessionId: null, chatMessages: new Map() })
   },
 }))

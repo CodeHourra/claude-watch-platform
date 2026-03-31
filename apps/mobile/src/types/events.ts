@@ -55,6 +55,41 @@ export interface ErrorEvent {
   error: string
 }
 
+export interface ChatMessageEvent {
+  type: 'chat-message'
+  sessionId?: string
+  role: 'user' | 'assistant'
+  text: string
+}
+
+export interface ChatThinkingEvent {
+  type: 'chat-thinking'
+  sessionId?: string
+  text: string
+}
+
+export interface ChatToolCallEvent {
+  type: 'chat-tool-call'
+  sessionId?: string
+  name: string
+  input: Record<string, unknown>
+}
+
+export interface ChatToolResultEvent {
+  type: 'chat-tool-result'
+  sessionId?: string
+  toolUseId: string
+  content: string
+  isError?: boolean
+}
+
+export interface ChatProgressEvent {
+  type: 'chat-progress'
+  sessionId?: string
+  hookEvent: string
+  hookName: string
+}
+
 export type BridgeEvent =
   | SessionEvent
   | ToolOutputEvent
@@ -64,6 +99,11 @@ export type BridgeEvent =
   | TaskCompleteEvent
   | StopEvent
   | ErrorEvent
+  | ChatMessageEvent
+  | ChatThinkingEvent
+  | ChatToolCallEvent
+  | ChatToolResultEvent
+  | ChatProgressEvent
 
 export function parseSseData(eventType: string, data: string): BridgeEvent | null {
   try {
