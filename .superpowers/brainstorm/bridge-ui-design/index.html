@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="zh-Hans">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Bridge UI 设计稿 · 索引</title>
+  <link rel="stylesheet" href="shared.css" />
+  <style>
+    .hub {
+      max-width: 720px;
+      margin: 0 auto;
+      padding: 2.5rem 1.5rem 4rem;
+    }
+    .hub h1 {
+      font-size: 1.75rem;
+      font-weight: 700;
+      letter-spacing: -0.03em;
+      margin: 0 0 0.5rem;
+    }
+    .hub p.lead {
+      color: var(--text2);
+      margin: 0 0 2rem;
+      font-size: 1rem;
+    }
+    .tiles {
+      display: grid;
+      gap: 1rem;
+    }
+    .tile {
+      display: block;
+      padding: 1.25rem 1.35rem;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      color: inherit;
+      text-decoration: none !important;
+      transition: border-color 0.15s, transform 0.15s;
+    }
+    .tile:hover {
+      border-color: var(--accent);
+      transform: translateY(-1px);
+    }
+    .tile h2 {
+      margin: 0 0 0.35rem;
+      font-size: 1.05rem;
+      font-weight: 700;
+      color: var(--text);
+    }
+    .tile p {
+      margin: 0;
+      font-size: 0.88rem;
+      color: var(--text2);
+    }
+    .tile .arrow {
+      float: right;
+      color: var(--accent);
+      font-weight: 700;
+    }
+    .tokens {
+      margin-top: 2.5rem;
+      padding: 1.25rem;
+      background: var(--surface);
+      border-radius: var(--radius);
+      border: 1px solid var(--border);
+    }
+    .tokens h3 {
+      margin: 0 0 1rem;
+      font-size: 0.72rem;
+      text-transform: uppercase;
+      letter-spacing: 0.12em;
+      color: var(--text2);
+    }
+    .swatches {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.75rem;
+    }
+    .sw {
+      width: 56px;
+      height: 56px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+    }
+  </style>
+</head>
+<body>
+  <div class="hub">
+    <h1>Claude Watch Bridge</h1>
+    <p class="lead">高保真 UI 设计稿（静态 HTML）。实现时可对齐 Tauri WebView 与托盘菜单结构。</p>
+    <div class="tiles">
+      <a class="tile" href="/files/dashboard.html">
+        <span class="arrow">→</span>
+        <h2>主窗口 · 仪表板</h2>
+        <p>Tab：概览 / 会话 / Hooks / 日志；配对码、状态、会话列表、Hooks 状态与活动摘录。</p>
+      </a>
+      <a class="tile" href="/files/pairing-first.html">
+        <span class="arrow">→</span>
+        <h2>首启 / 配对优先</h2>
+        <p>大配对码 + 端口与网络提示，次要信息折叠，适合第一次打开或「重新配对」流程。</p>
+      </a>
+      <a class="tile" href="/files/tray-menu.html">
+        <span class="arrow">→</span>
+        <h2>系统托盘 · 菜单</h2>
+        <p>状态摘要 + 快捷动作；与 macOS 菜单层级对齐的像素级示意。</p>
+      </a>
+    </div>
+    <div class="tokens">
+      <h3>Design tokens（摘要）</h3>
+      <div class="swatches">
+        <div class="sw" style="background: #0c0c10" title="bg0"></div>
+        <div class="sw" style="background: #12121a" title="bg1"></div>
+        <div class="sw" style="background: #18181f" title="surface"></div>
+        <div class="sw" style="background: #3ee8c8" title="accent"></div>
+        <div class="sw" style="background: #f0c14b" title="warn"></div>
+        <div class="sw" style="background: #7fd99a" title="ok"></div>
+      </div>
+      <p style="margin: 1rem 0 0; font-size: 0.8rem; color: var(--text2);">
+        字体：Instrument Sans + IBM Plex Mono · 圆角 12px / 8px · 强调色青绿（非默认紫渐变）。
+      </p>
+    </div>
+  </div>
+</body>
+</html>

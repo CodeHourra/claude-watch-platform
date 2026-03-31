@@ -1,0 +1,625 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>iOS App 架构设计 — Expo RN</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600&family=Noto+Sans+SC:wght@300;400;600;700&display=swap');
+
+  :root {
+    --bg: #0a0a0f;
+    --surface: #12121a;
+    --surface2: #1a1a25;
+    --surface3: #22222f;
+    --border: #2a2a3a;
+    --accent: #f97316;
+    --accent2: #3b82f6;
+    --rn: #61dafb;
+    --zustand: #433d37;
+    --success: #22c55e;
+    --warn: #eab308;
+    --danger: #ef4444;
+    --purple: #a855f7;
+    --text: #e4e4e7;
+    --text2: #a1a1aa;
+    --text3: #71717a;
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    font-family: 'Noto Sans SC', sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    padding: 32px;
+    line-height: 1.6;
+  }
+
+  h1 {
+    font-size: 26px;
+    font-weight: 700;
+    margin-bottom: 6px;
+    background: linear-gradient(135deg, var(--rn), var(--accent2));
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+  }
+
+  .subtitle { color: var(--text2); font-size: 13px; margin-bottom: 36px; }
+
+  .section-title {
+    font-size: 17px;
+    font-weight: 600;
+    margin: 36px 0 14px;
+  }
+
+  .section-desc {
+    font-size: 13px;
+    color: var(--text2);
+    margin-bottom: 16px;
+    max-width: 700px;
+  }
+
+  /* Directory Tree */
+  .dir-tree {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 24px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 12px;
+    line-height: 1.8;
+    overflow-x: auto;
+    margin-bottom: 24px;
+  }
+
+  .dir { color: var(--accent2); font-weight: 600; }
+  .file { color: var(--text2); }
+  .file-new { color: var(--success); }
+  .comment { color: var(--text3); font-style: italic; }
+
+  /* Layer Diagram */
+  .layers {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    margin: 16px 0 24px;
+  }
+
+  .layer {
+    display: flex;
+    align-items: stretch;
+    min-height: 70px;
+  }
+
+  .layer-label {
+    width: 120px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 11px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 1px;
+    border-radius: 8px 0 0 8px;
+    padding: 8px;
+    text-align: center;
+  }
+
+  .layer-content {
+    flex: 1;
+    display: flex;
+    gap: 8px;
+    padding: 10px 16px;
+    border-radius: 0 8px 8px 0;
+    flex-wrap: wrap;
+    align-items: center;
+  }
+
+  .layer.ui .layer-label { background: rgba(97,218,251,0.12); color: var(--rn); }
+  .layer.ui .layer-content { background: rgba(97,218,251,0.04); border: 1px solid rgba(97,218,251,0.15); border-left: none; }
+
+  .layer.state .layer-label { background: rgba(168,85,247,0.12); color: var(--purple); }
+  .layer.state .layer-content { background: rgba(168,85,247,0.04); border: 1px solid rgba(168,85,247,0.15); border-left: none; }
+
+  .layer.service .layer-label { background: rgba(249,115,22,0.12); color: var(--accent); }
+  .layer.service .layer-content { background: rgba(249,115,22,0.04); border: 1px solid rgba(249,115,22,0.15); border-left: none; }
+
+  .layer.transport .layer-label { background: rgba(34,197,94,0.12); color: var(--success); }
+  .layer.transport .layer-content { background: rgba(34,197,94,0.04); border: 1px solid rgba(34,197,94,0.15); border-left: none; }
+
+  .module {
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 8px 12px;
+    font-size: 12px;
+    min-width: 120px;
+  }
+
+  .module-name {
+    font-weight: 600;
+    font-size: 12px;
+    margin-bottom: 2px;
+    font-family: 'JetBrains Mono', monospace;
+  }
+
+  .module-desc {
+    font-size: 10px;
+    color: var(--text3);
+  }
+
+  /* Data Flow */
+  .flow-container {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 28px;
+    margin: 16px 0 24px;
+  }
+
+  .flow-row {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0;
+    margin: 12px 0;
+  }
+
+  .flow-box {
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 10px 16px;
+    text-align: center;
+    min-width: 130px;
+    font-size: 12px;
+  }
+
+  .flow-box .fb-title { font-weight: 600; font-size: 11px; }
+  .flow-box .fb-sub { font-size: 9px; color: var(--text3); margin-top: 2px; }
+
+  .flow-box.highlight { border-color: var(--accent2); background: rgba(59,130,246,0.06); }
+
+  .flow-arrow {
+    padding: 0 10px;
+    font-size: 18px;
+    color: var(--text3);
+  }
+
+  .flow-arrow-down {
+    text-align: center;
+    font-size: 18px;
+    color: var(--text3);
+    margin: 4px 0;
+  }
+
+  .flow-label {
+    font-size: 10px;
+    color: var(--accent2);
+    font-family: 'JetBrains Mono', monospace;
+    text-align: center;
+    margin: 2px 0;
+  }
+
+  /* Store Design */
+  .store-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr 1fr;
+    gap: 14px;
+    margin: 16px 0;
+  }
+
+  .store-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 18px;
+    border-top: 3px solid var(--purple);
+  }
+
+  .store-name {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--purple);
+    margin-bottom: 10px;
+  }
+
+  .store-field {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 11px;
+    padding: 3px 0;
+    color: var(--text2);
+    display: flex;
+    justify-content: space-between;
+  }
+
+  .store-field .type {
+    color: var(--text3);
+    font-size: 10px;
+  }
+
+  .store-action {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 11px;
+    padding: 3px 0;
+    color: var(--accent);
+  }
+
+  .store-divider {
+    height: 1px;
+    background: var(--border);
+    margin: 8px 0;
+  }
+
+  /* Key Decisions */
+  .decision {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 18px;
+    margin: 10px 0;
+    display: flex;
+    gap: 14px;
+  }
+
+  .decision-icon {
+    font-size: 20px;
+    flex-shrink: 0;
+    width: 32px;
+    text-align: center;
+  }
+
+  .decision-body { flex: 1; }
+  .decision-title { font-size: 13px; font-weight: 600; margin-bottom: 4px; }
+  .decision-text { font-size: 12px; color: var(--text2); line-height: 1.6; }
+
+  .decision-text code {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 11px;
+    background: rgba(255,255,255,0.06);
+    padding: 1px 5px;
+    border-radius: 3px;
+  }
+
+  /* Bug Fix Mapping */
+  .fix-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 12px;
+    margin: 16px 0;
+  }
+
+  .fix-table th {
+    text-align: left;
+    padding: 8px 12px;
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    font-weight: 600;
+    font-size: 11px;
+    color: var(--text2);
+  }
+
+  .fix-table td {
+    padding: 8px 12px;
+    border: 1px solid var(--border);
+    vertical-align: top;
+  }
+
+  .fix-table .old { color: var(--danger); text-decoration: line-through; opacity: 0.7; }
+  .fix-table .new { color: var(--success); }
+
+  @media (max-width: 900px) {
+    .store-grid { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+
+<h1>Expo RN iOS App — 架构设计</h1>
+<p class="subtitle">Phase 1: 重写 iOS 客户端，连接现有 Node.js Bridge</p>
+
+<!-- Directory Structure -->
+<div class="section-title">📁 项目目录结构</div>
+<div class="section-desc">Expo 项目采用 feature-based 组织，每个功能域独立成目录。</div>
+<div class="dir-tree">
+<span class="dir">apps/mobile/</span>                    <span class="comment"># Expo RN 项目根</span>
+├── <span class="dir">app/</span>                          <span class="comment"># Expo Router 文件路由</span>
+│   ├── <span class="file">_layout.tsx</span>               <span class="comment"># 根布局（Provider 注入）</span>
+│   ├── <span class="file">index.tsx</span>                 <span class="comment"># 入口：根据配对状态路由</span>
+│   ├── <span class="file">pairing.tsx</span>               <span class="comment"># 配对页（输入码 / 手动 IP）</span>
+│   ├── <span class="file">dashboard.tsx</span>             <span class="comment"># 主面板（连接状态 + session 列表）</span>
+│   ├── <span class="file">session/[id].tsx</span>          <span class="comment"># 单 session 终端详情页</span>
+│   └── <span class="file">settings.tsx</span>              <span class="comment"># 设置页</span>
+│
+├── <span class="dir">src/</span>
+│   ├── <span class="dir">stores/</span>                   <span class="comment"># Zustand 状态管理</span>
+│   │   ├── <span class="file-new">connectionStore.ts</span>   <span class="comment"># 连接状态 + 配对信息</span>
+│   │   ├── <span class="file-new">sessionStore.ts</span>      <span class="comment"># 多 session 管理（Map 结构）</span>
+│   │   └── <span class="file-new">approvalStore.ts</span>     <span class="comment"># 权限审批队列</span>
+│   │
+│   ├── <span class="dir">services/</span>                 <span class="comment"># 业务服务层</span>
+│   │   ├── <span class="file-new">bridgeService.ts</span>     <span class="comment"># HTTP API 封装</span>
+│   │   ├── <span class="file-new">sseService.ts</span>        <span class="comment"># SSE 连接 + 自动重连</span>
+│   │   ├── <span class="file-new">discoveryService.ts</span>  <span class="comment"># Bonjour/mDNS 发现</span>
+│   │   └── <span class="file-new">eventRouter.ts</span>       <span class="comment"># SSE 事件分发到 stores</span>
+│   │
+│   ├── <span class="dir">components/</span>               <span class="comment"># 可复用 UI 组件</span>
+│   │   ├── <span class="file-new">TerminalView.tsx</span>     <span class="comment"># 终端输出列表</span>
+│   │   ├── <span class="file-new">TerminalLine.tsx</span>     <span class="comment"># 单行终端输出</span>
+│   │   ├── <span class="file-new">ApprovalSheet.tsx</span>    <span class="comment"># 权限审批底部弹窗</span>
+│   │   ├── <span class="file-new">SessionCard.tsx</span>      <span class="comment"># session 卡片（列表项）</span>
+│   │   └── <span class="file-new">ConnectionBadge.tsx</span>  <span class="comment"># 连接状态指示器</span>
+│   │
+│   ├── <span class="dir">hooks/</span>                    <span class="comment"># 自定义 hooks</span>
+│   │   ├── <span class="file-new">useSSE.ts</span>            <span class="comment"># SSE 连接生命周期管理</span>
+│   │   ├── <span class="file-new">useNetworkStatus.ts</span>  <span class="comment"># 网络可达性监控</span>
+│   │   └── <span class="file-new">useAppState.ts</span>       <span class="comment"># 前后台切换处理</span>
+│   │
+│   └── <span class="dir">types/</span>                    <span class="comment"># TypeScript 类型定义</span>
+│       ├── <span class="file-new">bridge.ts</span>            <span class="comment"># Bridge API 类型</span>
+│       ├── <span class="file-new">session.ts</span>           <span class="comment"># Session / Agent 类型</span>
+│       └── <span class="file-new">events.ts</span>            <span class="comment"># SSE 事件类型</span>
+│
+├── <span class="file">app.json</span>
+├── <span class="file">tsconfig.json</span>
+└── <span class="file">package.json</span>
+</div>
+
+<!-- Layer Architecture -->
+<div class="section-title">🏛 四层架构</div>
+<div class="section-desc">严格单向数据流：Transport → Service → Store → UI。上层不能绕过中间层直接访问下层。</div>
+
+<div class="layers">
+  <div class="layer ui">
+    <div class="layer-label">UI 层<br>React</div>
+    <div class="layer-content">
+      <div class="module">
+        <div class="module-name">Expo Router</div>
+        <div class="module-desc">文件路由，页面导航</div>
+      </div>
+      <div class="module">
+        <div class="module-name">TerminalView</div>
+        <div class="module-desc">FlashList 高性能列表</div>
+      </div>
+      <div class="module">
+        <div class="module-name">ApprovalSheet</div>
+        <div class="module-desc">底部弹窗 + 选项按钮</div>
+      </div>
+      <div class="module">
+        <div class="module-name">SessionCard</div>
+        <div class="module-desc">session 状态卡片</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="layer state">
+    <div class="layer-label">状态层<br>Zustand</div>
+    <div class="layer-content">
+      <div class="module">
+        <div class="module-name">connectionStore</div>
+        <div class="module-desc">连接 / 配对 / 网络</div>
+      </div>
+      <div class="module">
+        <div class="module-name">sessionStore</div>
+        <div class="module-desc">Map&lt;id, Session&gt;</div>
+      </div>
+      <div class="module">
+        <div class="module-name">approvalStore</div>
+        <div class="module-desc">审批队列 + 超时</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="layer service">
+    <div class="layer-label">服务层<br>Business</div>
+    <div class="layer-content">
+      <div class="module">
+        <div class="module-name">bridgeService</div>
+        <div class="module-desc">HTTP API + 错误处理</div>
+      </div>
+      <div class="module">
+        <div class="module-name">eventRouter</div>
+        <div class="module-desc">事件 → store 分发</div>
+      </div>
+      <div class="module">
+        <div class="module-name">discoveryService</div>
+        <div class="module-desc">Bonjour 发现 + 重试</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="layer transport">
+    <div class="layer-label">传输层<br>Network</div>
+    <div class="layer-content">
+      <div class="module">
+        <div class="module-name">sseService</div>
+        <div class="module-desc">SSE + 指数退避 + Last-Event-ID</div>
+      </div>
+      <div class="module">
+        <div class="module-name">react-native-zeroconf</div>
+        <div class="module-desc">mDNS / Bonjour 原生模块</div>
+      </div>
+      <div class="module">
+        <div class="module-name">@react-native-community/netinfo</div>
+        <div class="module-desc">网络可达性监控</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Zustand Store Design -->
+<div class="section-title">🗂 Zustand Store 设计</div>
+<div class="section-desc">三个独立 store，各自管理一个关注点。sessionStore 使用 Map 而非数组，按 sessionId 索引，O(1) 查找。</div>
+
+<div class="store-grid">
+  <div class="store-card">
+    <div class="store-name">connectionStore</div>
+    <div class="store-field">status <span class="type">ConnectionStatus</span></div>
+    <div class="store-field">bridgeURL <span class="type">string | null</span></div>
+    <div class="store-field">token <span class="type">string | null</span></div>
+    <div class="store-field">machineName <span class="type">string | null</span></div>
+    <div class="store-field">lastConnected <span class="type">Date | null</span></div>
+    <div class="store-field">networkReachable <span class="type">boolean</span></div>
+    <div class="store-field">sseState <span class="type">'connected' | 'reconnecting' | ...</span></div>
+    <div class="store-divider"></div>
+    <div class="store-action">pair(code, host?)</div>
+    <div class="store-action">unpair()</div>
+    <div class="store-action">reconnect()</div>
+  </div>
+
+  <div class="store-card">
+    <div class="store-name">sessionStore</div>
+    <div class="store-field">sessions <span class="type">Map&lt;string, Session&gt;</span></div>
+    <div class="store-field">activeSessionId <span class="type">string | null</span></div>
+    <div class="store-divider"></div>
+    <div class="store-action">upsertSession(data)</div>
+    <div class="store-action">appendLine(sessionId, line)</div>
+    <div class="store-action">setActivity(sessionId, activity)</div>
+    <div class="store-action">removeEnded()</div>
+    <div class="store-action">setActive(sessionId)</div>
+    <div class="store-action">clearLines(sessionId)</div>
+  </div>
+
+  <div class="store-card">
+    <div class="store-name">approvalStore</div>
+    <div class="store-field">pending <span class="type">Map&lt;permissionId, Approval&gt;</span></div>
+    <div class="store-field">activeApprovalId <span class="type">string | null</span></div>
+    <div class="store-divider"></div>
+    <div class="store-action">addApproval(approval)</div>
+    <div class="store-action">respond(id, option, index)</div>
+    <div class="store-action">clearApproval(id)</div>
+    <div class="store-action">expireStale()</div>
+  </div>
+</div>
+
+<!-- Data Flow -->
+<div class="section-title">🔄 数据流：SSE 事件 → UI 更新</div>
+<div class="flow-container">
+  <div class="flow-row">
+    <div class="flow-box">
+      <div class="fb-title">Bridge Server</div>
+      <div class="fb-sub">SSE: tool-output / permission-request / session</div>
+    </div>
+    <div class="flow-arrow">→</div>
+    <div class="flow-box highlight">
+      <div class="fb-title">sseService</div>
+      <div class="fb-sub">解析 SSE 文本 → 强类型事件对象</div>
+    </div>
+    <div class="flow-arrow">→</div>
+    <div class="flow-box highlight">
+      <div class="fb-title">eventRouter</div>
+      <div class="fb-sub">按 event type 分发到对应 store</div>
+    </div>
+  </div>
+  <div class="flow-arrow-down">↓</div>
+  <div class="flow-row">
+    <div class="flow-box" style="border-color:var(--purple);">
+      <div class="fb-title">sessionStore</div>
+      <div class="fb-sub">tool-output → appendLine(sid, line)</div>
+    </div>
+    <div style="width:20px;"></div>
+    <div class="flow-box" style="border-color:var(--purple);">
+      <div class="fb-title">approvalStore</div>
+      <div class="fb-sub">permission-request → addApproval()</div>
+    </div>
+    <div style="width:20px;"></div>
+    <div class="flow-box" style="border-color:var(--purple);">
+      <div class="fb-title">connectionStore</div>
+      <div class="fb-sub">session → upsertSession()</div>
+    </div>
+  </div>
+  <div class="flow-arrow-down">↓ <span style="font-size:10px;color:var(--text3);">zustand selector 自动触发 re-render</span></div>
+  <div class="flow-row">
+    <div class="flow-box" style="border-color:var(--rn);">
+      <div class="fb-title">TerminalView</div>
+      <div class="fb-sub">显示对应 session 的终端行</div>
+    </div>
+    <div style="width:20px;"></div>
+    <div class="flow-box" style="border-color:var(--rn);">
+      <div class="fb-title">ApprovalSheet</div>
+      <div class="fb-sub">弹出审批选项</div>
+    </div>
+    <div style="width:20px;"></div>
+    <div class="flow-box" style="border-color:var(--rn);">
+      <div class="fb-title">SessionCard</div>
+      <div class="fb-sub">更新 session 状态标签</div>
+    </div>
+  </div>
+</div>
+
+<!-- Bug Fix Mapping -->
+<div class="section-title">🔧 原有 Bug → 新架构如何解决</div>
+<table class="fix-table">
+  <thead>
+    <tr>
+      <th style="width:180px;">原有 Bug</th>
+      <th>旧实现</th>
+      <th>新架构方案</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><strong>Session 只增不删</strong></td>
+      <td class="old">数组 push，标记 .ended 但不移除</td>
+      <td class="new">sessionStore.removeEnded() 定时清理；UI 分"活跃"和"已结束"两区显示</td>
+    </tr>
+    <tr>
+      <td><strong>输出投递错误 Session</strong></td>
+      <td class="old">猜测 sessionId（取第一个 running）</td>
+      <td class="new">Map&lt;sessionId, Session&gt; 精确查找；无 sessionId 的事件投递到全局日志，不猜测</td>
+    </tr>
+    <tr>
+      <td><strong>Equatable 不刷新 UI</strong></td>
+      <td class="old">只比较 terminalLines.count</td>
+      <td class="new">Zustand 的 selector 按引用比较；appendLine 每次产生新数组引用，自动触发更新</td>
+    </tr>
+    <tr>
+      <td><strong>permissionId 不匹配</strong></td>
+      <td class="old">新建 UUID 丢失 bridge 的 ID</td>
+      <td class="new">approvalStore 直接用 bridge 的 permissionId 作为 Map key，全链路透传</td>
+    </tr>
+    <tr>
+      <td><strong>全局单 pendingApproval</strong></td>
+      <td class="old">单值，后来的覆盖前面的</td>
+      <td class="new">approvalStore.pending 是 Map，支持多个并发审批请求</td>
+    </tr>
+  </tbody>
+</table>
+
+<!-- Key Decisions -->
+<div class="section-title">💡 关键设计决策</div>
+
+<div class="decision">
+  <div class="decision-icon">🗺</div>
+  <div class="decision-body">
+    <div class="decision-title">Session 用 Map 而非 Array</div>
+    <div class="decision-text">
+      <code>Map&lt;string, Session&gt;</code> 按 sessionId 索引。查找、更新、删除都是 O(1)，不再需要 <code>firstIndex(where:)</code> 遍历。避免了"取第一个 running session"的猜测逻辑。
+    </div>
+  </div>
+</div>
+
+<div class="decision">
+  <div class="decision-icon">📬</div>
+  <div class="decision-body">
+    <div class="decision-title">eventRouter 集中分发</div>
+    <div class="decision-text">
+      所有 SSE 事件先到 <code>eventRouter</code>，它根据 <code>event.type</code> 和 <code>sessionId</code> 精确分发到对应的 store action。不再在一个巨大的 switch-case 中混合 UI 更新和状态修改。
+    </div>
+  </div>
+</div>
+
+<div class="decision">
+  <div class="decision-icon">🔌</div>
+  <div class="decision-body">
+    <div class="decision-title">连接状态独立于业务状态</div>
+    <div class="decision-text">
+      <code>connectionStore</code> 只管连接（paired / connected / reconnecting / disconnected），不关心 session 和审批。这样网络断线重连不会影响已有的 session 数据和 pending 审批。
+    </div>
+  </div>
+</div>
+
+</body>
+</html>

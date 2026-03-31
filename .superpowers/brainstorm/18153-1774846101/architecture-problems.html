@@ -1,0 +1,583 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Agent Watch iOS — 架构问题分析</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600&family=Noto+Sans+SC:wght@300;400;600;700&display=swap');
+
+  :root {
+    --bg: #0a0a0f;
+    --surface: #12121a;
+    --surface2: #1a1a25;
+    --border: #2a2a3a;
+    --accent: #f97316;
+    --accent2: #3b82f6;
+    --danger: #ef4444;
+    --success: #22c55e;
+    --warn: #eab308;
+    --text: #e4e4e7;
+    --text2: #a1a1aa;
+    --text3: #71717a;
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    font-family: 'Noto Sans SC', sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    padding: 32px;
+    line-height: 1.6;
+  }
+
+  h1 {
+    font-size: 28px;
+    font-weight: 700;
+    margin-bottom: 8px;
+    background: linear-gradient(135deg, var(--accent), #fb923c);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+  }
+
+  .subtitle {
+    color: var(--text2);
+    font-size: 14px;
+    margin-bottom: 40px;
+  }
+
+  .section-title {
+    font-size: 18px;
+    font-weight: 600;
+    margin-bottom: 16px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .section-title .badge {
+    font-size: 11px;
+    padding: 2px 8px;
+    border-radius: 4px;
+    font-weight: 600;
+  }
+
+  .badge-danger { background: rgba(239,68,68,0.15); color: var(--danger); }
+  .badge-warn { background: rgba(234,179,8,0.15); color: var(--warn); }
+
+  /* Architecture Diagram */
+  .arch-diagram {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 32px;
+    margin-bottom: 40px;
+    overflow-x: auto;
+  }
+
+  .arch-flow {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0;
+    min-width: 800px;
+    padding: 20px 0;
+  }
+
+  .arch-node {
+    background: var(--surface2);
+    border: 2px solid var(--border);
+    border-radius: 10px;
+    padding: 16px 20px;
+    text-align: center;
+    min-width: 140px;
+    position: relative;
+  }
+
+  .arch-node.problem {
+    border-color: var(--danger);
+    box-shadow: 0 0 20px rgba(239,68,68,0.1);
+  }
+
+  .arch-node .node-icon { font-size: 24px; margin-bottom: 6px; }
+  .arch-node .node-label { font-size: 13px; font-weight: 600; }
+  .arch-node .node-sub { font-size: 10px; color: var(--text3); margin-top: 2px; }
+
+  .arch-arrow {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 0 8px;
+    min-width: 100px;
+  }
+
+  .arch-arrow .arrow-line {
+    width: 100%;
+    height: 2px;
+    background: var(--border);
+    position: relative;
+  }
+
+  .arch-arrow .arrow-line::after {
+    content: '▶';
+    position: absolute;
+    right: -6px;
+    top: -9px;
+    color: var(--border);
+    font-size: 12px;
+  }
+
+  .arch-arrow .arrow-line.bidirectional::before {
+    content: '◀';
+    position: absolute;
+    left: -6px;
+    top: -9px;
+    color: var(--border);
+    font-size: 12px;
+  }
+
+  .arch-arrow .arrow-label {
+    font-size: 10px;
+    color: var(--text3);
+    font-family: 'JetBrains Mono', monospace;
+    margin-top: 4px;
+    white-space: nowrap;
+  }
+
+  .arch-arrow.danger .arrow-line { background: var(--danger); }
+  .arch-arrow.danger .arrow-line::after,
+  .arch-arrow.danger .arrow-line.bidirectional::before { color: var(--danger); }
+  .arch-arrow.danger .arrow-label { color: var(--danger); }
+
+  /* Bug Cards */
+  .bug-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 16px;
+    margin-bottom: 40px;
+  }
+
+  .bug-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 20px;
+    transition: border-color 0.2s;
+  }
+
+  .bug-card:hover {
+    border-color: var(--text3);
+  }
+
+  .bug-card.critical { border-left: 3px solid var(--danger); }
+  .bug-card.high { border-left: 3px solid var(--accent); }
+  .bug-card.medium { border-left: 3px solid var(--warn); }
+
+  .bug-header {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 10px;
+  }
+
+  .bug-severity {
+    font-size: 10px;
+    font-weight: 700;
+    padding: 2px 6px;
+    border-radius: 3px;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+  }
+
+  .sev-critical { background: rgba(239,68,68,0.15); color: var(--danger); }
+  .sev-high { background: rgba(249,115,22,0.15); color: var(--accent); }
+  .sev-medium { background: rgba(234,179,8,0.15); color: var(--warn); }
+
+  .bug-title {
+    font-size: 14px;
+    font-weight: 600;
+  }
+
+  .bug-desc {
+    font-size: 12px;
+    color: var(--text2);
+    margin-bottom: 12px;
+    line-height: 1.5;
+  }
+
+  .bug-file {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 11px;
+    color: var(--accent2);
+    background: rgba(59,130,246,0.08);
+    padding: 2px 6px;
+    border-radius: 3px;
+    display: inline-block;
+  }
+
+  .bug-code {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 11px;
+    background: rgba(255,255,255,0.03);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 10px;
+    margin-top: 10px;
+    color: var(--text2);
+    overflow-x: auto;
+    white-space: pre;
+    line-height: 1.4;
+  }
+
+  .code-bad { color: var(--danger); }
+  .code-good { color: var(--success); }
+  .code-comment { color: var(--text3); }
+
+  /* Data flow problem illustration */
+  .dual-path {
+    display: flex;
+    gap: 24px;
+    margin: 20px 0;
+  }
+
+  .path-box {
+    flex: 1;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 20px;
+  }
+
+  .path-box.current { border-color: var(--danger); }
+  .path-box.proposed { border-color: var(--success); }
+
+  .path-label {
+    font-size: 12px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 1px;
+    margin-bottom: 12px;
+  }
+
+  .path-label.bad { color: var(--danger); }
+  .path-label.good { color: var(--success); }
+
+  .path-step {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 0;
+    font-size: 12px;
+    color: var(--text2);
+  }
+
+  .path-step .step-icon {
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 10px;
+    flex-shrink: 0;
+  }
+
+  .step-icon.red { background: rgba(239,68,68,0.2); color: var(--danger); }
+  .step-icon.blue { background: rgba(59,130,246,0.2); color: var(--accent2); }
+  .step-icon.green { background: rgba(34,197,94,0.2); color: var(--success); }
+  .step-icon.gray { background: rgba(113,113,122,0.2); color: var(--text3); }
+
+  .connector {
+    width: 1px;
+    height: 12px;
+    background: var(--border);
+    margin-left: 9px;
+  }
+
+  .summary-bar {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 20px 24px;
+    display: flex;
+    gap: 32px;
+    margin-bottom: 40px;
+  }
+
+  .summary-item {
+    text-align: center;
+  }
+
+  .summary-number {
+    font-size: 28px;
+    font-weight: 700;
+  }
+
+  .summary-number.red { color: var(--danger); }
+  .summary-number.orange { color: var(--accent); }
+  .summary-number.yellow { color: var(--warn); }
+
+  .summary-label {
+    font-size: 11px;
+    color: var(--text3);
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+  }
+
+  @media (max-width: 900px) {
+    .bug-grid { grid-template-columns: 1fr; }
+    .dual-path { flex-direction: column; }
+  }
+</style>
+</head>
+<body>
+
+<h1>Agent Watch iOS — 架构问题分析</h1>
+<p class="subtitle">基于代码审查发现的连接稳定性、多 Session、权限审批问题</p>
+
+<div class="summary-bar">
+  <div class="summary-item">
+    <div class="summary-number red">3</div>
+    <div class="summary-label">Critical 级 Bug</div>
+  </div>
+  <div class="summary-item">
+    <div class="summary-number orange">4</div>
+    <div class="summary-label">High 级 Bug</div>
+  </div>
+  <div class="summary-item">
+    <div class="summary-number yellow">3</div>
+    <div class="summary-label">Medium 级 Bug</div>
+  </div>
+  <div class="summary-item">
+    <div class="summary-number" style="color:var(--text3)">6</div>
+    <div class="summary-label">涉及文件</div>
+  </div>
+</div>
+
+<!-- Architecture Diagram -->
+<div class="section-title">当前架构 — 数据流路径</div>
+<div class="arch-diagram">
+  <div class="arch-flow">
+    <div class="arch-node">
+      <div class="node-icon">🖥</div>
+      <div class="node-label">Mac Bridge</div>
+      <div class="node-sub">Node.js Server</div>
+    </div>
+
+    <div class="arch-arrow">
+      <div class="arrow-line"></div>
+      <div class="arrow-label">SSE events</div>
+    </div>
+
+    <div class="arch-node problem">
+      <div class="node-icon">📱</div>
+      <div class="node-label">iPhone App</div>
+      <div class="node-sub">RelayService + SSEClient</div>
+    </div>
+
+    <div class="arch-arrow">
+      <div class="arrow-line bidirectional"></div>
+      <div class="arrow-label">WCSession</div>
+    </div>
+
+    <div class="arch-node">
+      <div class="node-icon">⌚</div>
+      <div class="node-label">Apple Watch</div>
+      <div class="node-sub">WatchViewState</div>
+    </div>
+  </div>
+
+  <div style="text-align:center; margin-top: 16px;">
+    <div style="display:inline-flex; align-items:center; gap: 6px; font-size:11px; color:var(--danger); background:rgba(239,68,68,0.08); padding:6px 12px; border-radius:6px;">
+      ⚠ Watch 同时有直连 Bridge 的 SSE 通道（WatchViewState.startEventStream），与 WCSession 形成双重数据路径
+    </div>
+  </div>
+</div>
+
+<!-- Bug Cards: Connection Stability -->
+<div class="section-title">
+  🔌 连接稳定性
+  <span class="badge badge-danger">3 个问题</span>
+</div>
+
+<div class="bug-grid">
+  <div class="bug-card critical">
+    <div class="bug-header">
+      <span class="bug-severity sev-critical">Critical</span>
+      <span class="bug-title">SSE 无指数退避重连</span>
+    </div>
+    <div class="bug-desc">
+      SSEClient 断线后固定 1 秒重连。在网络抖动时会疯狂重连，3 次失败后直接降级为 polling，之后<strong>永远不会</strong>尝试恢复 SSE。
+    </div>
+    <div class="bug-file">SSEClient.swift</div>
+    <div class="bug-code"><span class="code-comment">// 问题1: 固定 1 秒延迟，无退避</span>
+DispatchQueue.main.asyncAfter(deadline: .now() + <span class="code-bad">1.0</span>) {
+    self?.startSSE()
+}
+
+<span class="code-comment">// 问题2: 降级为 polling 后永远回不来</span>
+if shouldFallbackToPolling() {
+    startPolling() <span class="code-bad">// 永久降级，无恢复机制</span>
+}</div>
+  </div>
+
+  <div class="bug-card critical">
+    <div class="bug-header">
+      <span class="bug-severity sev-critical">Critical</span>
+      <span class="bug-title">无网络可达性监控</span>
+    </div>
+    <div class="bug-desc">
+      没有监听 NWPathMonitor。WiFi 断开→重连后，SSEClient 不知道网络已恢复，停留在 disconnected 或 polling 状态。用户必须手动重新配对。
+    </div>
+    <div class="bug-file">RelayService.swift</div>
+    <div class="bug-code"><span class="code-comment">// 当前: 仅在 init 时连接一次</span>
+if isPaired {
+    Task { await reconnect() }
+}
+<span class="code-bad">// 之后网络变化？没人知道。</span>
+
+<span class="code-comment">// 缺失: 应该有类似这样的监控</span>
+<span class="code-good">// NWPathMonitor → onPathUpdate → reconnect()</span></div>
+  </div>
+
+  <div class="bug-card high">
+    <div class="bug-header">
+      <span class="bug-severity sev-high">High</span>
+      <span class="bug-title">Bonjour 发现超时过短</span>
+    </div>
+    <div class="bug-desc">
+      Bonjour 超时仅 5 秒。在拥挤的网络环境下（多个 mDNS 设备），经常来不及发现 bridge。且没有重试机制——失败后直接报错。
+    </div>
+    <div class="bug-file">BonjourDiscovery.swift</div>
+    <div class="bug-code"><span class="code-comment">// 5 秒 timeout，无重试</span>
+queue.asyncAfter(deadline: .now() + <span class="code-bad">5.0</span>) {
+    resume(with: .failure(DiscoveryError.timeout))
+}</div>
+  </div>
+</div>
+
+<!-- Bug Cards: Multi-Session -->
+<div class="section-title">
+  📋 多 Session 会话管理
+  <span class="badge badge-danger">4 个问题</span>
+</div>
+
+<div class="bug-grid">
+  <div class="bug-card critical">
+    <div class="bug-header">
+      <span class="bug-severity sev-critical">Critical</span>
+      <span class="bug-title">Session 只增不删</span>
+    </div>
+    <div class="bug-desc">
+      收到 "ended" 事件时，只是把 activity 标记为 .ended，但永远不从 sessions 数组中移除。长时间使用后 session 列表会堆积大量已结束的会话，且 UI 无法区分活跃/已结束。
+    </div>
+    <div class="bug-file">RelayService.swift</div>
+    <div class="bug-code">case "ended":
+    if let sid = sessionId,
+       let idx = sessions.firstIndex(where: { $0.id == sid }) {
+        sessions[idx].activity = .ended
+        <span class="code-bad">// 标记了 .ended 但永远不移除</span>
+        <span class="code-bad">// UI 中仍然显示这个已结束的 session</span>
+    }</div>
+  </div>
+
+  <div class="bug-card high">
+    <div class="bug-header">
+      <span class="bug-severity sev-high">High</span>
+      <span class="bug-title">终端输出可能投递到错误 Session</span>
+    </div>
+    <div class="bug-desc">
+      pty-output 和 tool-output 事件依赖 bridge 返回的 sessionId。如果 bridge 未返回 sessionId（或返回 nil），<code>appendToSession</code> 会静默丢弃该行。更严重的是，用户通过 <code>sendCommand</code> 发命令时，会猜测一个 session——取第一个 running 的，这可能不是用户正在看的那个。
+    </div>
+    <div class="bug-file">RelayService.swift</div>
+    <div class="bug-code"><span class="code-comment">// 猜测 sessionId 的逻辑</span>
+let sid = sessionId
+    ?? sessions.first(where: { $0.activity == .running })?.id
+<span class="code-bad">// 如果有 2+ 个 running session，总是选第一个</span>
+<span class="code-bad">// 不一定是用户当前查看的 session</span></div>
+  </div>
+
+  <div class="bug-card high">
+    <div class="bug-header">
+      <span class="bug-severity sev-high">High</span>
+      <span class="bug-title">iOS 与 Watch Session 列表不同步</span>
+    </div>
+    <div class="bug-desc">
+      iOS RelayService 和 Watch WatchViewState 各自独立维护 sessions 数组。它们通过各自的 SSE 连接获取 session 事件，但时序和状态可能不一致。WCSession 的 sessionsUpdate 消息只在 iOS 端发出，Watch 端从不消费。
+    </div>
+    <div class="bug-file">RelayService.swift / WatchViewState.swift</div>
+  </div>
+
+  <div class="bug-card medium">
+    <div class="bug-header">
+      <span class="bug-severity sev-medium">Medium</span>
+      <span class="bug-title">Equatable 实现不完整</span>
+    </div>
+    <div class="bug-desc">
+      AgentSession 的 == 只比较 id + agent + activity + terminalLines.count。这意味着 SwiftUI 视图可能不会在 terminalLines 内容变化时刷新（只要行数不变就认为相等）。
+    </div>
+    <div class="bug-file">AgentSession.swift</div>
+    <div class="bug-code">static func == (lhs: AgentSession, rhs: AgentSession) -> Bool {
+    lhs.id == rhs.id
+        && lhs.agent == rhs.agent
+        && lhs.activity == rhs.activity
+        && lhs.terminalLines.<span class="code-bad">count</span> == rhs.terminalLines.<span class="code-bad">count</span>
+    <span class="code-bad">// pendingApproval 未比较</span>
+    <span class="code-bad">// terminalLines 内容未比较</span>
+}</div>
+  </div>
+</div>
+
+<!-- Bug Cards: Permission -->
+<div class="section-title">
+  🔐 权限审批流程
+  <span class="badge badge-warn">3 个问题</span>
+</div>
+
+<div class="bug-grid">
+  <div class="bug-card high">
+    <div class="bug-header">
+      <span class="bug-severity sev-high">High</span>
+      <span class="bug-title">WCSession 审批响应 ID 不匹配</span>
+    </div>
+    <div class="bug-desc">
+      当 Watch 通过 WCSession 发回 approvalResponse 时，RelayService 用 <code>response.requestId.uuidString</code> 去 UserDefaults 查 permissionId。但 iOS 端转发给 Watch 的 ApprovalRequest 用的是新生成的 UUID（不是 bridge 的 permissionId），导致 lookup 永远失败。
+    </div>
+    <div class="bug-file">RelayService.swift</div>
+    <div class="bug-code"><span class="code-comment">// 转发时生成了新的 ApprovalRequest（新 UUID）</span>
+let watchRequest = ApprovalRequest(
+    toolName: toolName, actionSummary: desc, ...
+) <span class="code-bad">// ← 新的 UUID，丢失了 bridge 的 permissionId</span>
+
+<span class="code-comment">// 收到回复时查不到</span>
+let key = "pending_permission_\(response.requestId.uuidString)"
+let permissionId = UserDefaults.standard.string(forKey: key)
+<span class="code-bad">// key 从未被写入过 → permissionId 永远是 nil</span></div>
+  </div>
+
+  <div class="bug-card medium">
+    <div class="bug-header">
+      <span class="bug-severity sev-medium">Medium</span>
+      <span class="bug-title">审批无超时 / 无过期处理</span>
+    </div>
+    <div class="bug-desc">
+      pendingApproval 一旦设置，没有超时机制。如果用户不响应，bridge 的 hook 会等待最长 10 分钟。但 iOS 端不显示倒计时，也不自动清理过期的审批。
+    </div>
+    <div class="bug-file">RelayService.swift</div>
+  </div>
+
+  <div class="bug-card medium">
+    <div class="bug-header">
+      <span class="bug-severity sev-medium">Medium</span>
+      <span class="bug-title">全局只有一个 pendingApproval</span>
+    </div>
+    <div class="bug-desc">
+      RelayService.pendingApproval 是单值。如果两个 session 同时发来权限请求，后一个会覆盖前一个。虽然每个 session 也各自存了一份，但全局的那个仍然只能表示一个。
+    </div>
+    <div class="bug-file">RelayService.swift</div>
+  </div>
+</div>
+
+</body>
+</html>

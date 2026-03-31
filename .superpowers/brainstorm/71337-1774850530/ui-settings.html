@@ -1,0 +1,411 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Agent Watch — UI 设计稿 5/5：设置页</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600&family=Noto+Sans+SC:wght@300;400;600;700&family=DM+Sans:ital,wght@0,400;0,500;0,600;0,700&display=swap');
+
+  :root {
+    --bg: #09090b;
+    --phone-bg: #000;
+    --surface: #18181b;
+    --surface2: #27272a;
+    --border: #3f3f46;
+    --accent: #f97316;
+    --blue: #3b82f6;
+    --green: #22c55e;
+    --red: #ef4444;
+    --text: #fafafa;
+    --text2: #a1a1aa;
+    --text3: #71717a;
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    font-family: 'DM Sans', 'Noto Sans SC', sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    padding: 32px;
+    line-height: 1.5;
+  }
+
+  h1 { font-size: 24px; font-weight: 700; margin-bottom: 4px; }
+  .page-sub { color: var(--text2); font-size: 13px; margin-bottom: 32px; }
+
+  .mockup-row {
+    display: flex;
+    gap: 40px;
+    justify-content: center;
+    flex-wrap: wrap;
+    margin-bottom: 40px;
+  }
+
+  .phone {
+    width: 280px;
+    border: 2px solid var(--border);
+    border-radius: 36px;
+    background: var(--phone-bg);
+    padding: 20px 0;
+    overflow: hidden;
+    flex-shrink: 0;
+  }
+
+  .phone-notch {
+    width: 100px; height: 28px;
+    background: var(--phone-bg);
+    border-radius: 0 0 16px 16px;
+    margin: 0 auto 4px;
+    border: 1px solid var(--surface2);
+    border-top: none;
+  }
+
+  .phone-screen { padding: 0 14px 14px; min-height: 500px; display: flex; flex-direction: column; }
+  .phone-label { text-align: center; font-size: 12px; font-weight: 600; color: var(--text2); margin-top: 12px; }
+  .phone-label-sub { text-align: center; font-size: 10px; color: var(--text3); margin-top: 2px; }
+
+  /* Settings header */
+  .settings-header {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding-bottom: 10px;
+    margin-bottom: 14px;
+    border-bottom: 1px solid var(--surface2);
+  }
+
+  .settings-back { font-size: 18px; color: var(--accent); cursor: pointer; width: 24px; }
+  .settings-title { font-size: 16px; font-weight: 600; }
+
+  /* Section */
+  .settings-section {
+    margin-bottom: 16px;
+  }
+
+  .settings-section-label {
+    font-size: 10px;
+    font-weight: 700;
+    color: var(--text3);
+    text-transform: uppercase;
+    letter-spacing: 1px;
+    margin-bottom: 8px;
+  }
+
+  .settings-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    overflow: hidden;
+  }
+
+  .settings-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 11px 12px;
+    border-bottom: 1px solid var(--surface2);
+  }
+
+  .settings-row:last-child { border-bottom: none; }
+
+  .settings-row-label {
+    font-size: 12px;
+    color: var(--text2);
+  }
+
+  .settings-row-value {
+    font-size: 12px;
+    font-family: 'JetBrains Mono', monospace;
+    color: var(--text);
+    text-align: right;
+    max-width: 140px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .settings-row-value.green { color: var(--green); }
+  .settings-row-value.yellow { color: #eab308; }
+  .settings-row-value.red { color: var(--red); }
+
+  /* Danger button */
+  .danger-btn {
+    width: 100%;
+    padding: 12px;
+    border: 1px solid rgba(239,68,68,0.3);
+    border-radius: 10px;
+    background: rgba(239,68,68,0.06);
+    color: var(--red);
+    font-size: 14px;
+    font-weight: 600;
+    cursor: pointer;
+    font-family: inherit;
+    margin-top: 8px;
+  }
+
+  /* Version footer */
+  .version-footer {
+    text-align: center;
+    font-size: 10px;
+    color: var(--text3);
+    margin-top: auto;
+    padding-top: 16px;
+  }
+
+  /* Confirm dialog */
+  .confirm-overlay {
+    position: absolute;
+    top: 0; left: 0; right: 0; bottom: 0;
+    background: rgba(0,0,0,0.7);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 20px;
+    border-radius: 36px;
+  }
+
+  .confirm-dialog {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 20px;
+    width: 100%;
+    text-align: center;
+  }
+
+  .confirm-icon { font-size: 32px; margin-bottom: 8px; }
+  .confirm-title { font-size: 15px; font-weight: 600; margin-bottom: 4px; }
+  .confirm-desc { font-size: 11px; color: var(--text3); margin-bottom: 16px; line-height: 1.5; }
+
+  .confirm-btns { display: flex; gap: 8px; }
+
+  .confirm-btn {
+    flex: 1;
+    padding: 10px;
+    border-radius: 8px;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    font-family: inherit;
+    border: none;
+  }
+
+  .confirm-btn.cancel { background: var(--surface2); color: var(--text2); }
+  .confirm-btn.danger { background: var(--red); color: white; }
+
+  .phone-rel { position: relative; }
+
+  /* Annotations */
+  .annotations { max-width: 800px; margin: 0 auto; }
+  .anno-title { font-size: 14px; font-weight: 600; margin-bottom: 12px; color: var(--text2); }
+  .anno-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .anno-item { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 12px; font-size: 12px; }
+  .anno-num { display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; border-radius: 50%; background: var(--accent); color: white; font-size: 10px; font-weight: 700; margin-right: 6px; }
+  .anno-text { color: var(--text2); line-height: 1.5; }
+
+  @media (max-width: 900px) {
+    .mockup-row { flex-direction: column; align-items: center; }
+    .anno-grid { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+
+<h1>📱 Page 5/5 — 设置页</h1>
+<p class="page-sub">Bridge 信息 + 诊断数据 + 取消配对</p>
+
+<div class="mockup-row">
+
+  <!-- Settings main -->
+  <div>
+    <div class="phone">
+      <div class="phone-notch"></div>
+      <div class="phone-screen">
+        <div class="settings-header">
+          <div class="settings-back">‹</div>
+          <div class="settings-title">设置</div>
+        </div>
+
+        <div class="settings-section">
+          <div class="settings-section-label">Bridge 连接</div>
+          <div class="settings-card">
+            <div class="settings-row">
+              <span class="settings-row-label">主机名</span>
+              <span class="settings-row-value">Steve's MacBook Pro</span>
+            </div>
+            <div class="settings-row">
+              <span class="settings-row-label">地址</span>
+              <span class="settings-row-value">192.168.1.4:7860</span>
+            </div>
+            <div class="settings-row">
+              <span class="settings-row-label">传输</span>
+              <span class="settings-row-value">LAN (SSE)</span>
+            </div>
+            <div class="settings-row">
+              <span class="settings-row-label">上次连接</span>
+              <span class="settings-row-value">刚刚</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="settings-section">
+          <div class="settings-section-label">诊断信息</div>
+          <div class="settings-card">
+            <div class="settings-row">
+              <span class="settings-row-label">SSE 状态</span>
+              <span class="settings-row-value green">● Connected</span>
+            </div>
+            <div class="settings-row">
+              <span class="settings-row-label">网络</span>
+              <span class="settings-row-value green">● WiFi 可达</span>
+            </div>
+            <div class="settings-row">
+              <span class="settings-row-label">活跃 Session</span>
+              <span class="settings-row-value">2</span>
+            </div>
+            <div class="settings-row">
+              <span class="settings-row-label">待审批</span>
+              <span class="settings-row-value">0</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="settings-section">
+          <div class="settings-section-label">操作</div>
+          <button class="danger-btn">断开并忘记此 Mac</button>
+        </div>
+
+        <div class="version-footer">
+          Agent Watch v2.0.0 · Expo RN<br>
+          Build 1 · SDK 52
+        </div>
+      </div>
+    </div>
+    <div class="phone-label">设置页</div>
+    <div class="phone-label-sub">Bridge 信息 + 诊断 + 取消配对</div>
+  </div>
+
+  <!-- Settings with issues -->
+  <div>
+    <div class="phone">
+      <div class="phone-notch"></div>
+      <div class="phone-screen">
+        <div class="settings-header">
+          <div class="settings-back">‹</div>
+          <div class="settings-title">设置</div>
+        </div>
+
+        <div class="settings-section">
+          <div class="settings-section-label">Bridge 连接</div>
+          <div class="settings-card">
+            <div class="settings-row">
+              <span class="settings-row-label">主机名</span>
+              <span class="settings-row-value">Steve's MacBook Pro</span>
+            </div>
+            <div class="settings-row">
+              <span class="settings-row-label">地址</span>
+              <span class="settings-row-value">192.168.1.4:7860</span>
+            </div>
+            <div class="settings-row">
+              <span class="settings-row-label">传输</span>
+              <span class="settings-row-value">LAN (Polling)</span>
+            </div>
+            <div class="settings-row">
+              <span class="settings-row-label">上次连接</span>
+              <span class="settings-row-value">3 分钟前</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="settings-section">
+          <div class="settings-section-label">诊断信息</div>
+          <div class="settings-card">
+            <div class="settings-row">
+              <span class="settings-row-label">SSE 状态</span>
+              <span class="settings-row-value yellow">● Polling</span>
+            </div>
+            <div class="settings-row">
+              <span class="settings-row-label">网络</span>
+              <span class="settings-row-value green">● WiFi 可达</span>
+            </div>
+            <div class="settings-row">
+              <span class="settings-row-label">活跃 Session</span>
+              <span class="settings-row-value">1</span>
+            </div>
+            <div class="settings-row">
+              <span class="settings-row-label">待审批</span>
+              <span class="settings-row-value" style="color:var(--accent);">1</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="settings-section">
+          <div class="settings-section-label">操作</div>
+          <button class="danger-btn">断开并忘记此 Mac</button>
+        </div>
+
+        <div class="version-footer">
+          Agent Watch v2.0.0 · Expo RN<br>
+          Build 1 · SDK 52
+        </div>
+      </div>
+    </div>
+    <div class="phone-label">降级状态</div>
+    <div class="phone-label-sub">SSE 降级为 Polling，有待审批项</div>
+  </div>
+
+  <!-- Confirm dialog -->
+  <div>
+    <div class="phone phone-rel">
+      <div class="phone-notch"></div>
+      <div class="phone-screen" style="opacity:0.3;">
+        <div class="settings-header">
+          <div class="settings-back">‹</div>
+          <div class="settings-title">设置</div>
+        </div>
+      </div>
+      <div class="confirm-overlay">
+        <div class="confirm-dialog">
+          <div class="confirm-icon">⚠️</div>
+          <div class="confirm-title">断开并忘记此 Mac？</div>
+          <div class="confirm-desc">将清除配对信息和所有会话数据。<br>需要重新输入配对码才能再次连接。</div>
+          <div class="confirm-btns">
+            <button class="confirm-btn cancel">取消</button>
+            <button class="confirm-btn danger">确认断开</button>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="phone-label">确认断开弹窗</div>
+    <div class="phone-label-sub">危险操作二次确认</div>
+  </div>
+
+</div>
+
+<!-- Annotations -->
+<div class="annotations">
+  <div class="anno-title">交互说明</div>
+  <div class="anno-grid">
+    <div class="anno-item">
+      <span class="anno-num">1</span>
+      <span class="anno-text">Bridge 连接区：显示主机名、IP:端口、传输模式（SSE / Polling）、上次连接时间。所有信息从 connectionStore 读取。</span>
+    </div>
+    <div class="anno-item">
+      <span class="anno-num">2</span>
+      <span class="anno-text">诊断信息区：SSE 状态（绿 Connected / 黄 Polling / 红 Disconnected）、网络可达性、活跃 session 数、待审批数。帮助用户自助排查问题。</span>
+    </div>
+    <div class="anno-item">
+      <span class="anno-num">3</span>
+      <span class="anno-text">"断开并忘记此 Mac" 触发二次确认弹窗。确认后执行 connectionStore.unpair()，清除 SecureStore 凭据，跳转到配对页。</span>
+    </div>
+    <div class="anno-item">
+      <span class="anno-num">4</span>
+      <span class="anno-text">底部版本信息：App 版本 + Build 号 + SDK 版本，方便排查兼容性问题。</span>
+    </div>
+  </div>
+</div>
+
+</body>
+</html>

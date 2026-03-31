@@ -1,0 +1,666 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Agent Watch — UI 设计稿 3/5：Session 详情 + 4/5：审批弹窗</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Noto+Sans+SC:wght@300;400;600;700&family=DM+Sans:ital,wght@0,400;0,500;0,600;0,700&display=swap');
+
+  :root {
+    --bg: #09090b;
+    --phone-bg: #000;
+    --surface: #18181b;
+    --surface2: #27272a;
+    --border: #3f3f46;
+    --accent: #f97316;
+    --blue: #3b82f6;
+    --green: #22c55e;
+    --red: #ef4444;
+    --yellow: #eab308;
+    --cyan: #06b6d4;
+    --text: #fafafa;
+    --text2: #a1a1aa;
+    --text3: #71717a;
+    --term-bg: #0c0c0f;
+    --term-cmd: #4ade80;
+    --term-sys: #60a5fa;
+    --term-err: #f87171;
+    --term-out: #d4d4d8;
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    font-family: 'DM Sans', 'Noto Sans SC', sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    padding: 32px;
+    line-height: 1.5;
+  }
+
+  h1 { font-size: 24px; font-weight: 700; margin-bottom: 4px; }
+  .page-sub { color: var(--text2); font-size: 13px; margin-bottom: 32px; }
+
+  .mockup-row {
+    display: flex;
+    gap: 40px;
+    justify-content: center;
+    flex-wrap: wrap;
+    margin-bottom: 40px;
+  }
+
+  .phone {
+    width: 280px;
+    border: 2px solid var(--border);
+    border-radius: 36px;
+    background: var(--phone-bg);
+    padding: 20px 0;
+    overflow: hidden;
+    flex-shrink: 0;
+  }
+
+  .phone-notch {
+    width: 100px; height: 28px;
+    background: var(--phone-bg);
+    border-radius: 0 0 16px 16px;
+    margin: 0 auto 4px;
+    border: 1px solid var(--surface2);
+    border-top: none;
+  }
+
+  .phone-screen { padding: 0 0 0; min-height: 500px; display: flex; flex-direction: column; }
+  .phone-label { text-align: center; font-size: 12px; font-weight: 600; color: var(--text2); margin-top: 12px; }
+  .phone-label-sub { text-align: center; font-size: 10px; color: var(--text3); margin-top: 2px; }
+
+  /* Session header */
+  .sess-header {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 14px 8px;
+    border-bottom: 1px solid var(--surface2);
+  }
+
+  .sess-back {
+    font-size: 18px;
+    color: var(--accent);
+    cursor: pointer;
+    width: 24px;
+  }
+
+  .sess-agent-icon {
+    width: 24px; height: 24px; border-radius: 6px;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 12px; font-weight: 700; color: white; flex-shrink: 0;
+  }
+
+  .sess-agent-icon.claude { background: linear-gradient(135deg, #d97706, #ea580c); }
+  .sess-agent-icon.codex { background: linear-gradient(135deg, #2563eb, #7c3aed); }
+
+  .sess-title-area { flex: 1; min-width: 0; }
+  .sess-title { font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .sess-subtitle { font-size: 9px; color: var(--text3); font-family: 'JetBrains Mono', monospace; }
+
+  .sess-badge {
+    font-size: 8px; font-weight: 700; padding: 2px 5px;
+    border-radius: 3px; text-transform: uppercase;
+    flex-shrink: 0;
+  }
+
+  .sess-badge.running { background: rgba(34,197,94,0.15); color: var(--green); }
+  .sess-badge.waiting { background: rgba(249,115,22,0.15); color: var(--accent); }
+
+  /* Terminal area */
+  .terminal {
+    flex: 1;
+    background: var(--term-bg);
+    padding: 8px 12px;
+    overflow-y: auto;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 10.5px;
+    line-height: 1.6;
+  }
+
+  .t-line { margin-bottom: 1px; word-break: break-all; }
+  .t-cmd { color: var(--term-cmd); }
+  .t-out { color: var(--term-out); }
+  .t-sys { color: var(--term-sys); }
+  .t-err { color: var(--term-err); }
+  .t-dim { color: var(--text3); }
+
+  .t-thinking {
+    display: inline-flex;
+    gap: 3px;
+    margin-top: 4px;
+  }
+
+  .t-thinking span {
+    width: 4px; height: 4px; border-radius: 50%;
+    background: var(--accent);
+    animation: dotPulse 1.4s infinite;
+  }
+
+  .t-thinking span:nth-child(2) { animation-delay: 0.2s; }
+  .t-thinking span:nth-child(3) { animation-delay: 0.4s; }
+
+  @keyframes dotPulse {
+    0%, 80%, 100% { opacity: 0.2; }
+    40% { opacity: 1; }
+  }
+
+  /* Command input bar */
+  .cmd-bar {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 8px 12px;
+    border-top: 1px solid var(--surface2);
+    background: var(--surface);
+  }
+
+  .cmd-input {
+    flex: 1;
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 8px 10px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 12px;
+    color: var(--text);
+    outline: none;
+  }
+
+  .cmd-input::placeholder { color: var(--text3); }
+
+  .cmd-send {
+    width: 34px; height: 34px;
+    border-radius: 8px;
+    background: var(--accent);
+    border: none;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 14px; color: white; cursor: pointer;
+    flex-shrink: 0;
+  }
+
+  .cmd-clear {
+    width: 34px; height: 34px;
+    border-radius: 8px;
+    background: var(--surface2);
+    border: none;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 12px; color: var(--text3); cursor: pointer;
+    flex-shrink: 0;
+  }
+
+  /* Approval overlay */
+  .approval-overlay {
+    position: absolute;
+    bottom: 0;
+    left: 0;
+    right: 0;
+    background: rgba(0,0,0,0.6);
+    backdrop-filter: blur(4px);
+    top: 200px;
+    display: flex;
+    align-items: flex-end;
+  }
+
+  .approval-sheet {
+    width: 100%;
+    background: var(--surface);
+    border-radius: 16px 16px 0 0;
+    padding: 16px 14px 20px;
+    border-top: 1px solid var(--border);
+  }
+
+  .approval-handle {
+    width: 36px; height: 4px;
+    background: var(--surface2);
+    border-radius: 2px;
+    margin: 0 auto 12px;
+  }
+
+  .approval-timer {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-bottom: 10px;
+  }
+
+  .timer-bar {
+    flex: 1;
+    height: 3px;
+    background: var(--surface2);
+    border-radius: 2px;
+    overflow: hidden;
+  }
+
+  .timer-fill {
+    height: 100%;
+    border-radius: 2px;
+    transition: width 1s linear;
+  }
+
+  .timer-fill.normal { background: var(--accent); width: 85%; }
+  .timer-fill.urgent { background: var(--red); width: 12%; animation: urgentPulse 1s infinite; }
+
+  @keyframes urgentPulse { 50% { opacity: 0.5; } }
+
+  .timer-text {
+    font-size: 10px;
+    font-family: 'JetBrains Mono', monospace;
+    color: var(--text3);
+    flex-shrink: 0;
+    min-width: 36px;
+    text-align: right;
+  }
+
+  .approval-source {
+    font-size: 10px;
+    color: var(--text3);
+    margin-bottom: 4px;
+  }
+
+  .approval-desc {
+    font-size: 14px;
+    font-weight: 600;
+    margin-bottom: 4px;
+  }
+
+  .approval-question {
+    font-size: 12px;
+    color: var(--text2);
+    margin-bottom: 12px;
+    line-height: 1.5;
+  }
+
+  .approval-option {
+    width: 100%;
+    padding: 10px 12px;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    background: var(--surface2);
+    margin-bottom: 6px;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    transition: border-color 0.15s, background 0.15s;
+  }
+
+  .approval-option:hover {
+    border-color: var(--accent);
+    background: rgba(249,115,22,0.06);
+  }
+
+  .approval-option.deny {
+    border-color: rgba(239,68,68,0.3);
+  }
+
+  .approval-option.deny:hover {
+    border-color: var(--red);
+    background: rgba(239,68,68,0.06);
+  }
+
+  .option-label {
+    font-size: 13px;
+    font-weight: 600;
+    flex: 1;
+  }
+
+  .option-label.deny-text { color: var(--red); }
+
+  .option-desc {
+    font-size: 10px;
+    color: var(--text3);
+    margin-top: 1px;
+  }
+
+  /* Ask question style */
+  .ask-option {
+    width: 100%;
+    padding: 10px 12px;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    background: var(--surface2);
+    margin-bottom: 6px;
+    cursor: pointer;
+    transition: border-color 0.15s;
+  }
+
+  .ask-option:hover {
+    border-color: var(--blue);
+    background: rgba(59,130,246,0.06);
+  }
+
+  .ask-letter {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 20px; height: 20px;
+    border-radius: 5px;
+    background: rgba(59,130,246,0.15);
+    color: var(--blue);
+    font-size: 11px;
+    font-weight: 700;
+    margin-right: 8px;
+  }
+
+  .ask-label { font-size: 12px; font-weight: 600; }
+  .ask-desc { font-size: 10px; color: var(--text3); margin-top: 2px; margin-left: 28px; }
+
+  /* Relative positioning for overlay */
+  .phone-rel { position: relative; }
+
+  /* Annotations */
+  .annotations { max-width: 800px; margin: 0 auto; }
+  .anno-title { font-size: 14px; font-weight: 600; margin-bottom: 12px; color: var(--text2); }
+  .anno-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .anno-item { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 12px; font-size: 12px; }
+  .anno-num { display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; border-radius: 50%; background: var(--accent); color: white; font-size: 10px; font-weight: 700; margin-right: 6px; }
+  .anno-text { color: var(--text2); line-height: 1.5; }
+
+  .section-divider {
+    border: none;
+    border-top: 1px solid var(--border);
+    margin: 20px 0 32px;
+  }
+
+  @media (max-width: 900px) {
+    .mockup-row { flex-direction: column; align-items: center; }
+    .anno-grid { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+
+<h1>📱 Page 3/5 — Session 终端详情</h1>
+<p class="page-sub">实时终端输出 + 底部命令输入</p>
+
+<div class="mockup-row">
+
+  <!-- Normal terminal view -->
+  <div>
+    <div class="phone">
+      <div class="phone-notch"></div>
+      <div class="phone-screen">
+        <div class="sess-header">
+          <div class="sess-back">‹</div>
+          <div class="sess-agent-icon claude">C</div>
+          <div class="sess-title-area">
+            <div class="sess-title">Claude · my-api</div>
+            <div class="sess-subtitle">~/projects/my-api</div>
+          </div>
+          <div class="sess-badge running">Running</div>
+        </div>
+
+        <div class="terminal">
+          <div class="t-line t-sys">Read package.json</div>
+          <div class="t-line t-sys">Read src/index.ts</div>
+          <div class="t-line t-cmd">$ npm test</div>
+          <div class="t-line t-out">PASS src/__tests__/api.test.ts</div>
+          <div class="t-line t-out">  ✓ GET /health (3ms)</div>
+          <div class="t-line t-out">  ✓ POST /users (12ms)</div>
+          <div class="t-line t-out">  ✓ GET /users/:id (5ms)</div>
+          <div class="t-line t-dim">  ... (4 more lines)</div>
+          <div class="t-line t-sys">Edit src/routes/users.ts</div>
+          <div class="t-line t-err">  - const limit = 10</div>
+          <div class="t-line t-cmd" style="color:var(--green);">  + const limit = 50</div>
+          <div class="t-line t-cmd">$ npm test</div>
+          <div class="t-line t-out">PASS src/__tests__/api.test.ts</div>
+          <div class="t-line t-out">Tests: 7 passed, 7 total</div>
+          <div class="t-line t-sys">Write src/routes/users.ts</div>
+          <div class="t-line t-cmd">$ git add -A && git commit -m "fix: ..."</div>
+          <div class="t-line t-out">[main a1b2c3d] fix: increase limit</div>
+          <div class="t-line">
+            <span class="t-thinking"><span></span><span></span><span></span></span>
+          </div>
+        </div>
+
+        <div class="cmd-bar">
+          <div class="cmd-clear" title="Clear">🗑</div>
+          <div class="cmd-input" style="pointer-events:none;">输入命令...</div>
+          <div class="cmd-send">↑</div>
+        </div>
+      </div>
+    </div>
+    <div class="phone-label">终端实时输出</div>
+    <div class="phone-label-sub">FlashList 渲染，自动滚动到底部，底部思考动画</div>
+  </div>
+
+  <!-- With tool output formatting -->
+  <div>
+    <div class="phone">
+      <div class="phone-notch"></div>
+      <div class="phone-screen">
+        <div class="sess-header">
+          <div class="sess-back">‹</div>
+          <div class="sess-agent-icon codex">X</div>
+          <div class="sess-title-area">
+            <div class="sess-title">Codex · claude-watch</div>
+            <div class="sess-subtitle">~/Codes/xcode/claude-watch</div>
+          </div>
+          <div class="sess-badge running">Running</div>
+        </div>
+
+        <div class="terminal">
+          <div class="t-line t-sys">[codex] Read server.js</div>
+          <div class="t-line t-sys">[codex] Read package.json</div>
+          <div class="t-line t-cmd">[codex] $ npm install express</div>
+          <div class="t-line t-out">added 64 packages in 2s</div>
+          <div class="t-line t-sys">[codex] Edit server.js</div>
+          <div class="t-line t-err">  - const port = 3000</div>
+          <div class="t-line t-cmd" style="color:var(--green);">  + const port = process.env.PORT || 3000</div>
+          <div class="t-line t-sys">[codex] Write config.js</div>
+          <div class="t-line t-cmd">[codex] grep "require"</div>
+          <div class="t-line t-dim">  12 matches</div>
+          <div class="t-line t-cmd">[codex] $ node server.js</div>
+          <div class="t-line t-out">Server listening on port 3000</div>
+          <div class="t-line t-sys">⚠ Permission: Run npm publish</div>
+        </div>
+
+        <div class="cmd-bar">
+          <div class="cmd-clear" title="Clear">🗑</div>
+          <div class="cmd-input" style="pointer-events:none;">输入命令...</div>
+          <div class="cmd-send">↑</div>
+        </div>
+      </div>
+    </div>
+    <div class="phone-label">Codex Session + 工具格式化</div>
+    <div class="phone-label-sub">[codex] 前缀区分 agent，Edit 显示 diff 预览</div>
+  </div>
+
+</div>
+
+<hr class="section-divider">
+
+<h1>📱 Page 4/5 — 权限审批弹窗</h1>
+<p class="page-sub">底部弹窗覆盖在 Session 详情之上，两种形态：标准权限 / AskUserQuestion</p>
+
+<div class="mockup-row">
+
+  <!-- Standard permission -->
+  <div>
+    <div class="phone phone-rel">
+      <div class="phone-notch"></div>
+      <div class="phone-screen" style="position:relative;">
+        <div class="sess-header" style="opacity:0.4;">
+          <div class="sess-back">‹</div>
+          <div class="sess-agent-icon claude">C</div>
+          <div class="sess-title-area">
+            <div class="sess-title">Claude · my-api</div>
+          </div>
+          <div class="sess-badge waiting">Approval</div>
+        </div>
+
+        <div class="terminal" style="opacity:0.3;flex:1;">
+          <div class="t-line t-sys">Edit src/index.ts</div>
+          <div class="t-line t-cmd">$ rm -rf node_modules</div>
+          <div class="t-line t-sys">⚠ Permission: Run rm -rf ...</div>
+        </div>
+
+        <div class="approval-sheet" style="position:relative;">
+          <div class="approval-handle"></div>
+          <div class="approval-timer">
+            <div class="timer-bar"><div class="timer-fill normal"></div></div>
+            <div class="timer-text">7:32</div>
+          </div>
+          <div class="approval-source">Claude · my-api</div>
+          <div class="approval-desc">Run: rm -rf node_modules</div>
+          <div class="approval-question" style="margin-bottom:14px;">允许执行此命令？</div>
+
+          <div class="approval-option">
+            <span class="option-label">✓ Yes</span>
+          </div>
+          <div class="approval-option">
+            <span class="option-label">✓ Yes, don't ask again</span>
+          </div>
+          <div class="approval-option deny">
+            <span class="option-label deny-text">✗ No</span>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="phone-label">标准权限审批</div>
+    <div class="phone-label-sub">Yes / Yes don't ask / No 三选一，含倒计时</div>
+  </div>
+
+  <!-- AskUserQuestion -->
+  <div>
+    <div class="phone phone-rel">
+      <div class="phone-notch"></div>
+      <div class="phone-screen" style="position:relative;">
+        <div class="sess-header" style="opacity:0.4;">
+          <div class="sess-back">‹</div>
+          <div class="sess-agent-icon codex">X</div>
+          <div class="sess-title-area">
+            <div class="sess-title">Codex · claude-watch</div>
+          </div>
+          <div class="sess-badge waiting">Approval</div>
+        </div>
+
+        <div class="terminal" style="opacity:0.3;flex:1;">
+          <div class="t-line t-sys">[codex] Read package.json</div>
+        </div>
+
+        <div class="approval-sheet" style="position:relative;">
+          <div class="approval-handle"></div>
+          <div class="approval-timer">
+            <div class="timer-bar"><div class="timer-fill normal" style="width:72%;"></div></div>
+            <div class="timer-text">6:28</div>
+          </div>
+          <div class="approval-source">Codex · claude-watch</div>
+          <div class="approval-desc">Which test framework?</div>
+          <div class="approval-question">Select the testing framework for the project:</div>
+
+          <div class="ask-option">
+            <div><span class="ask-letter">A</span><span class="ask-label">Jest</span></div>
+            <div class="ask-desc">Fast, widely used, good snapshot testing</div>
+          </div>
+          <div class="ask-option">
+            <div><span class="ask-letter">B</span><span class="ask-label">Vitest</span></div>
+            <div class="ask-desc">ESM native, fast, Vite ecosystem</div>
+          </div>
+          <div class="ask-option">
+            <div><span class="ask-letter">C</span><span class="ask-label">Mocha</span></div>
+            <div class="ask-desc">Flexible, mature, BDD/TDD style</div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="phone-label">AskUserQuestion</div>
+    <div class="phone-label-sub">动态选项 A/B/C，带 label + description</div>
+  </div>
+
+  <!-- Urgent timer -->
+  <div>
+    <div class="phone phone-rel">
+      <div class="phone-notch"></div>
+      <div class="phone-screen" style="position:relative;">
+        <div class="sess-header" style="opacity:0.4;">
+          <div class="sess-back">‹</div>
+          <div class="sess-agent-icon claude">C</div>
+          <div class="sess-title-area">
+            <div class="sess-title">Claude · my-api</div>
+          </div>
+          <div class="sess-badge waiting">Approval</div>
+        </div>
+
+        <div class="terminal" style="opacity:0.3;flex:1;">
+          <div class="t-line t-sys">⚠ Permission: Edit .env</div>
+        </div>
+
+        <div class="approval-sheet" style="position:relative;">
+          <div class="approval-handle"></div>
+          <div class="approval-timer">
+            <div class="timer-bar"><div class="timer-fill urgent"></div></div>
+            <div class="timer-text" style="color:var(--red);">0:18</div>
+          </div>
+          <div class="approval-source">Claude · my-api</div>
+          <div class="approval-desc">Edit .env</div>
+          <div class="approval-question" style="margin-bottom:14px;">允许修改此文件？</div>
+
+          <div class="approval-option">
+            <span class="option-label">✓ Yes</span>
+          </div>
+          <div class="approval-option">
+            <span class="option-label">✓ Yes, don't ask again</span>
+          </div>
+          <div class="approval-option deny">
+            <span class="option-label deny-text">✗ No</span>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="phone-label">即将超时</div>
+    <div class="phone-label-sub">最后 30 秒红色闪烁，进度条紧迫感</div>
+  </div>
+
+</div>
+
+<!-- Annotations -->
+<div class="annotations">
+  <div class="anno-title">交互说明 — Session 详情</div>
+  <div class="anno-grid">
+    <div class="anno-item">
+      <span class="anno-num">1</span>
+      <span class="anno-text">顶部 Header：返回按钮 + agent 图标 + displayName + cwd + 状态 badge。左滑也可返回主面板。</span>
+    </div>
+    <div class="anno-item">
+      <span class="anno-num">2</span>
+      <span class="anno-text">终端区域使用 FlashList 高性能渲染。每种 tool-output 有专属格式：Bash 显示 $ 命令 + 输出，Edit 显示 diff（-红 +绿），Read/Write 显示文件名，Grep 显示匹配数。</span>
+    </div>
+    <div class="anno-item">
+      <span class="anno-num">3</span>
+      <span class="anno-text">底部命令输入栏：左侧清空按钮（清除当前 session 终端行），中间输入框，右侧发送按钮。发送后 → bridgeService.sendCommand(text, sessionId)。</span>
+    </div>
+    <div class="anno-item">
+      <span class="anno-num">4</span>
+      <span class="anno-text">Codex session 的输出自动加 [codex] 前缀，与 Claude 输出视觉区分。</span>
+    </div>
+  </div>
+
+  <div class="anno-title" style="margin-top:24px;">交互说明 — 审批弹窗</div>
+  <div class="anno-grid">
+    <div class="anno-item">
+      <span class="anno-num">5</span>
+      <span class="anno-text">底部弹窗（Modal）覆盖在终端之上，背景半透明模糊。顶部拖拽手柄可下滑关闭（关闭不等于拒绝，审批仍 pending）。</span>
+    </div>
+    <div class="anno-item">
+      <span class="anno-num">6</span>
+      <span class="anno-text">倒计时进度条：正常为橙色，最后 30 秒变红闪烁。超时后弹窗自动消失，显示"已过期"提示。</span>
+    </div>
+    <div class="anno-item">
+      <span class="anno-num">7</span>
+      <span class="anno-text">标准权限：Yes / Yes don't ask / No。最后一个选项为红色拒绝样式。AskUserQuestion：A/B/C 蓝色选项，带 label + description。</span>
+    </div>
+    <div class="anno-item">
+      <span class="anno-num">8</span>
+      <span class="anno-text">点击选项后立即关闭弹窗，调用 approvalStore.respond(permissionId, label, index)，终端追加一行 "→ {选项}"。</span>
+    </div>
+  </div>
+</div>
+
+</body>
+</html>

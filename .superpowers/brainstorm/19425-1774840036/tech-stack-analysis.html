@@ -1,0 +1,590 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>技术栈方案分析 — Tauri + Expo RN</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600&family=Noto+Sans+SC:wght@300;400;600;700&display=swap');
+
+  :root {
+    --bg: #0a0a0f;
+    --surface: #12121a;
+    --surface2: #1a1a25;
+    --border: #2a2a3a;
+    --accent: #f97316;
+    --accent2: #3b82f6;
+    --tauri: #ffc131;
+    --expo: #000020;
+    --expo-text: #fff;
+    --rust: #ce422b;
+    --node: #68a063;
+    --swift: #f05138;
+    --rn: #61dafb;
+    --danger: #ef4444;
+    --success: #22c55e;
+    --warn: #eab308;
+    --text: #e4e4e7;
+    --text2: #a1a1aa;
+    --text3: #71717a;
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    font-family: 'Noto Sans SC', sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    padding: 32px;
+    line-height: 1.6;
+  }
+
+  h1 {
+    font-size: 28px;
+    font-weight: 700;
+    margin-bottom: 8px;
+    background: linear-gradient(135deg, var(--tauri), var(--rn));
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+  }
+
+  .subtitle { color: var(--text2); font-size: 14px; margin-bottom: 40px; }
+
+  .section-title {
+    font-size: 18px;
+    font-weight: 600;
+    margin: 32px 0 16px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  /* New Architecture Diagram */
+  .new-arch {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 32px;
+    margin-bottom: 32px;
+  }
+
+  .arch-row {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0;
+    margin: 16px 0;
+  }
+
+  .arch-box {
+    border: 2px solid var(--border);
+    border-radius: 10px;
+    padding: 14px 20px;
+    text-align: center;
+    min-width: 160px;
+    background: var(--surface2);
+    position: relative;
+  }
+
+  .arch-box.tauri-box { border-color: var(--tauri); background: rgba(255,193,49,0.05); }
+  .arch-box.expo-box { border-color: var(--rn); background: rgba(97,218,251,0.05); }
+  .arch-box.watch-box { border-color: var(--text3); opacity: 0.4; }
+
+  .box-badge {
+    position: absolute;
+    top: -10px;
+    left: 12px;
+    font-size: 10px;
+    font-weight: 700;
+    padding: 2px 8px;
+    border-radius: 4px;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+  }
+
+  .badge-tauri { background: var(--tauri); color: #000; }
+  .badge-expo { background: var(--rn); color: #000; }
+  .badge-later { background: var(--text3); color: #fff; }
+
+  .box-icon { font-size: 22px; margin-bottom: 4px; }
+  .box-title { font-size: 13px; font-weight: 600; }
+  .box-sub { font-size: 10px; color: var(--text3); margin-top: 2px; }
+
+  .arch-connector {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 0 12px;
+    min-width: 110px;
+  }
+
+  .conn-line {
+    width: 100%;
+    height: 2px;
+    position: relative;
+  }
+
+  .conn-line.http { background: var(--success); }
+  .conn-line.sse { background: var(--accent2); }
+  .conn-line.wc { background: var(--text3); opacity: 0.4; }
+
+  .conn-line::after {
+    content: '▶';
+    position: absolute;
+    right: -4px;
+    top: -9px;
+    font-size: 12px;
+    color: inherit;
+  }
+
+  .conn-line.http::after { color: var(--success); }
+  .conn-line.sse::after { color: var(--accent2); }
+  .conn-line.bidir::before {
+    content: '◀';
+    position: absolute;
+    left: -4px;
+    top: -9px;
+    font-size: 12px;
+  }
+
+  .conn-line.http.bidir::before { color: var(--success); }
+
+  .conn-label {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 10px;
+    margin-top: 4px;
+    white-space: nowrap;
+  }
+
+  .conn-label.green { color: var(--success); }
+  .conn-label.blue { color: var(--accent2); }
+  .conn-label.gray { color: var(--text3); opacity: 0.4; }
+
+  /* Comparison Table */
+  .compare-table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 16px 0 32px;
+    font-size: 13px;
+  }
+
+  .compare-table th {
+    text-align: left;
+    padding: 10px 14px;
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    font-weight: 600;
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    color: var(--text2);
+  }
+
+  .compare-table th.col-old { color: var(--text3); }
+  .compare-table th.col-new { color: var(--success); }
+
+  .compare-table td {
+    padding: 10px 14px;
+    border: 1px solid var(--border);
+    vertical-align: top;
+  }
+
+  .compare-table tr:hover td { background: rgba(255,255,255,0.02); }
+
+  .compare-table .feat { font-weight: 600; color: var(--text); min-width: 140px; }
+
+  .tag {
+    display: inline-block;
+    font-size: 10px;
+    padding: 1px 6px;
+    border-radius: 3px;
+    font-weight: 600;
+    margin-right: 4px;
+  }
+
+  .tag-native { background: rgba(240,81,56,0.15); color: var(--swift); }
+  .tag-ok { background: rgba(34,197,94,0.15); color: var(--success); }
+  .tag-plugin { background: rgba(249,115,22,0.15); color: var(--accent); }
+  .tag-rust { background: rgba(206,66,43,0.15); color: var(--rust); }
+  .tag-new { background: rgba(59,130,246,0.15); color: var(--accent2); }
+  .tag-risk { background: rgba(234,179,8,0.15); color: var(--warn); }
+
+  /* Feature Cards */
+  .feat-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 16px;
+    margin: 16px 0;
+  }
+
+  .feat-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 18px;
+  }
+
+  .feat-card-title {
+    font-size: 14px;
+    font-weight: 600;
+    margin-bottom: 8px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .feat-card-body {
+    font-size: 12px;
+    color: var(--text2);
+    line-height: 1.6;
+  }
+
+  .feat-card-body code {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 11px;
+    background: rgba(255,255,255,0.06);
+    padding: 1px 5px;
+    border-radius: 3px;
+  }
+
+  .feat-card.tauri { border-left: 3px solid var(--tauri); }
+  .feat-card.expo { border-left: 3px solid var(--rn); }
+
+  /* Risk & Mitigation */
+  .risk-item {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 16px 18px;
+    margin: 10px 0;
+    display: flex;
+    gap: 16px;
+  }
+
+  .risk-left {
+    min-width: 200px;
+  }
+
+  .risk-title {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--warn);
+    margin-bottom: 4px;
+  }
+
+  .risk-desc {
+    font-size: 12px;
+    color: var(--text2);
+  }
+
+  .risk-right {
+    border-left: 1px solid var(--border);
+    padding-left: 16px;
+    flex: 1;
+  }
+
+  .mitigation-label {
+    font-size: 10px;
+    font-weight: 700;
+    color: var(--success);
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    margin-bottom: 4px;
+  }
+
+  .mitigation-text {
+    font-size: 12px;
+    color: var(--text2);
+  }
+
+  /* Verdict */
+  .verdict {
+    background: linear-gradient(135deg, rgba(34,197,94,0.08), rgba(59,130,246,0.08));
+    border: 1px solid rgba(34,197,94,0.3);
+    border-radius: 12px;
+    padding: 24px;
+    margin-top: 32px;
+  }
+
+  .verdict-title {
+    font-size: 16px;
+    font-weight: 700;
+    color: var(--success);
+    margin-bottom: 8px;
+  }
+
+  .verdict-text {
+    font-size: 13px;
+    color: var(--text2);
+    line-height: 1.7;
+  }
+
+  @media (max-width: 900px) {
+    .feat-grid { grid-template-columns: 1fr; }
+    .risk-item { flex-direction: column; }
+    .risk-right { border-left: none; border-top: 1px solid var(--border); padding-left: 0; padding-top: 12px; }
+  }
+</style>
+</head>
+<body>
+
+<h1>技术栈方案：Tauri (Mac) + Expo RN (iOS)</h1>
+<p class="subtitle">可行性分析 — 替换 Node.js Bridge + SwiftUI iOS</p>
+
+<!-- New Architecture -->
+<div class="section-title">🏗 新架构概览</div>
+<div class="new-arch">
+  <div class="arch-row">
+    <div class="arch-box" style="border-color:var(--text3); min-width:120px;">
+      <div class="box-icon">🤖</div>
+      <div class="box-title">Claude Code</div>
+      <div class="box-sub">HTTP Hooks</div>
+    </div>
+
+    <div class="arch-connector">
+      <div class="conn-line http"></div>
+      <div class="conn-label green">POST hooks</div>
+    </div>
+
+    <div class="arch-box tauri-box">
+      <div class="box-badge badge-tauri">Tauri v2</div>
+      <div class="box-icon">🖥</div>
+      <div class="box-title">Mac Bridge App</div>
+      <div class="box-sub">Rust Backend + WebView UI</div>
+    </div>
+
+    <div class="arch-connector">
+      <div class="conn-line sse"></div>
+      <div class="conn-label blue">SSE + HTTP API</div>
+    </div>
+
+    <div class="arch-box expo-box">
+      <div class="box-badge badge-expo">Expo RN</div>
+      <div class="box-icon">📱</div>
+      <div class="box-title">iOS App</div>
+      <div class="box-sub">React Native + TypeScript</div>
+    </div>
+
+    <div class="arch-connector">
+      <div class="conn-line wc bidir"></div>
+      <div class="conn-label gray">WCSession (后续)</div>
+    </div>
+
+    <div class="arch-box watch-box">
+      <div class="box-badge badge-later">Phase 2</div>
+      <div class="box-icon">⌚</div>
+      <div class="box-title">Apple Watch</div>
+      <div class="box-sub">暂不改动</div>
+    </div>
+  </div>
+
+  <div style="display:flex; justify-content:center; gap:24px; margin-top:20px; font-size:11px;">
+    <div style="display:flex;align-items:center;gap:6px;">
+      <div style="width:24px;height:2px;background:var(--success);"></div>
+      <span style="color:var(--success);">HTTP</span>
+    </div>
+    <div style="display:flex;align-items:center;gap:6px;">
+      <div style="width:24px;height:2px;background:var(--accent2);"></div>
+      <span style="color:var(--accent2);">SSE (Server-Sent Events)</span>
+    </div>
+    <div style="display:flex;align-items:center;gap:6px;">
+      <div style="width:24px;height:2px;background:var(--text3);opacity:0.4;"></div>
+      <span style="color:var(--text3);opacity:0.4;">WCSession (Phase 2)</span>
+    </div>
+  </div>
+</div>
+
+<!-- Tauri Bridge Features -->
+<div class="section-title">🦀 Tauri Mac Bridge — 技术映射</div>
+<div class="feat-grid">
+  <div class="feat-card tauri">
+    <div class="feat-card-title">HTTP / SSE 服务器</div>
+    <div class="feat-card-body">
+      Rust 后端用 <code>axum</code> 或 <code>warp</code> 框架<br>
+      SSE 用 <code>axum::response::Sse</code> 原生支持<br>
+      <span class="tag tag-ok">成熟方案</span> 性能远超 Node.js
+    </div>
+  </div>
+  <div class="feat-card tauri">
+    <div class="feat-card-title">Bonjour / mDNS 广播</div>
+    <div class="feat-card-body">
+      <code>mdns-sd</code> crate 跨平台支持<br>
+      注册 <code>_claude-watch._tcp</code> 服务<br>
+      <span class="tag tag-ok">成熟方案</span> 比 Node.js bonjour 更可靠
+    </div>
+  </div>
+  <div class="feat-card tauri">
+    <div class="feat-card-title">系统托盘 UI</div>
+    <div class="feat-card-body">
+      Tauri v2 原生支持 System Tray<br>
+      显示配对码、连接状态、活跃 Session<br>
+      <span class="tag tag-new">新增能力</span> 当前 Node.js 版本无 GUI
+    </div>
+  </div>
+  <div class="feat-card tauri">
+    <div class="feat-card-title">权限阻塞 & Session 管理</div>
+    <div class="feat-card-body">
+      Rust <code>tokio::sync::oneshot</code> 优雅处理阻塞<br>
+      <code>HashMap&lt;String, Session&gt;</code> 管理多会话<br>
+      <span class="tag tag-ok">更可靠</span> 类型安全 + 编译期检查
+    </div>
+  </div>
+</div>
+
+<!-- Expo RN iOS Features -->
+<div class="section-title">⚛️ Expo RN iOS — 技术映射</div>
+<div class="feat-grid">
+  <div class="feat-card expo">
+    <div class="feat-card-title">SSE 事件流</div>
+    <div class="feat-card-body">
+      <code>react-native-sse</code> 或 <code>EventSource</code> polyfill<br>
+      内置自动重连 + Last-Event-ID<br>
+      <span class="tag tag-ok">成熟方案</span> 比手写 URLSessionDelegate 简洁
+    </div>
+  </div>
+  <div class="feat-card expo">
+    <div class="feat-card-title">Bonjour / mDNS 发现</div>
+    <div class="feat-card-body">
+      <code>react-native-zeroconf</code> 库<br>
+      需要 Expo config plugin（dev client 模式）<br>
+      <span class="tag tag-plugin">需 Native Module</span> 不支持 Expo Go
+    </div>
+  </div>
+  <div class="feat-card expo">
+    <div class="feat-card-title">终端输出展示</div>
+    <div class="feat-card-body">
+      <code>FlashList</code> 高性能列表渲染<br>
+      自定义终端行组件 + ANSI 样式解析<br>
+      <span class="tag tag-ok">灵活方案</span> 热更新大幅提升迭代速度
+    </div>
+  </div>
+  <div class="feat-card expo">
+    <div class="feat-card-title">推送通知</div>
+    <div class="feat-card-body">
+      <code>expo-notifications</code> 本地通知<br>
+      权限请求到达时触发<br>
+      <span class="tag tag-ok">成熟方案</span> Expo 一等公民支持
+    </div>
+  </div>
+</div>
+
+<!-- Comparison Table -->
+<div class="section-title">📊 新旧方案对比</div>
+<table class="compare-table">
+  <thead>
+    <tr>
+      <th>功能点</th>
+      <th class="col-old">当前 (Node.js + SwiftUI)</th>
+      <th class="col-new">新方案 (Tauri + Expo RN)</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td class="feat">Mac 端 GUI</td>
+      <td>❌ 无 GUI，纯 CLI 输出</td>
+      <td>✅ 系统托盘 + WebView 仪表板</td>
+    </tr>
+    <tr>
+      <td class="feat">安装包大小</td>
+      <td>Node.js 运行时 ~70MB</td>
+      <td>Tauri ~10-15MB（无运行时）</td>
+    </tr>
+    <tr>
+      <td class="feat">SSE 重连</td>
+      <td>手写，无指数退避</td>
+      <td>库内置 + 可配置策略</td>
+    </tr>
+    <tr>
+      <td class="feat">类型安全</td>
+      <td>JS 弱类型 / Swift 强类型</td>
+      <td>Rust 强类型 / TypeScript 强类型</td>
+    </tr>
+    <tr>
+      <td class="feat">iOS 热更新</td>
+      <td>❌ 需重新编译</td>
+      <td>✅ Expo OTA Updates</td>
+    </tr>
+    <tr>
+      <td class="feat">Session 管理</td>
+      <td>数组 + firstIndex 查找</td>
+      <td>Rust HashMap / RN zustand store</td>
+    </tr>
+    <tr>
+      <td class="feat">网络监控</td>
+      <td>❌ 完全缺失</td>
+      <td>✅ <code>@react-native-community/netinfo</code></td>
+    </tr>
+    <tr>
+      <td class="feat">多 Session 隔离</td>
+      <td>Bug: 输出可能串台</td>
+      <td>设计时就按 sessionId 隔离</td>
+    </tr>
+    <tr>
+      <td class="feat">Watch 通信</td>
+      <td>WCSession (Swift)</td>
+      <td>Phase 2: 需 Native Module</td>
+    </tr>
+  </tbody>
+</table>
+
+<!-- Risks -->
+<div class="section-title">⚠️ 风险与缓解</div>
+
+<div class="risk-item">
+  <div class="risk-left">
+    <div class="risk-title">Rust 学习曲线</div>
+    <div class="risk-desc">Tauri 后端需要 Rust 开发经验，特别是 async/await 和 ownership 模型</div>
+  </div>
+  <div class="risk-right">
+    <div class="mitigation-label">缓解措施</div>
+    <div class="mitigation-text">Bridge 逻辑本身不复杂（HTTP 路由 + SSE 推送 + HashMap 状态），属于 Rust 入门级项目。可用 <code>axum</code> 的 examples 快速上手。</div>
+  </div>
+</div>
+
+<div class="risk-item">
+  <div class="risk-left">
+    <div class="risk-title">Expo 需 Dev Client</div>
+    <div class="risk-desc">Bonjour (<code>react-native-zeroconf</code>) 是 native module，不能用 Expo Go 运行</div>
+  </div>
+  <div class="risk-right">
+    <div class="mitigation-label">缓解措施</div>
+    <div class="mitigation-text">使用 <code>expo-dev-client</code> + <code>eas build</code>，这是 Expo 官方推荐的 native module 集成方式，成熟可靠。</div>
+  </div>
+</div>
+
+<div class="risk-item">
+  <div class="risk-left">
+    <div class="risk-title">iOS 后台 SSE 被杀</div>
+    <div class="risk-desc">iOS 进后台后 ~30s 会挂起网络连接，SSE 事件流中断</div>
+  </div>
+  <div class="risk-right">
+    <div class="mitigation-label">缓解措施</div>
+    <div class="mitigation-text">前台正常使用 SSE；后台改用本地推送通知（Bridge 通过 APNs 或本地通知触发）。回前台时自动用 Last-Event-ID 补齐丢失事件。</div>
+  </div>
+</div>
+
+<div class="risk-item">
+  <div class="risk-left">
+    <div class="risk-title">Watch 通信延后</div>
+    <div class="risk-desc">React Native 没有现成的 WCSession 库，Phase 2 需要写 Native Module</div>
+  </div>
+  <div class="risk-right">
+    <div class="mitigation-label">缓解措施</div>
+    <div class="mitigation-text">Phase 1 不涉及 Watch。Watch 目前可继续使用现有的 SwiftUI app 直连 Bridge（协议不变）。Phase 2 再写 RN Native Module 或用 Turbo Module。</div>
+  </div>
+</div>
+
+<!-- Verdict -->
+<div class="verdict">
+  <div class="verdict-title">✅ 结论：方案可行，推荐执行</div>
+  <div class="verdict-text">
+    <strong>Tauri + Expo RN</strong> 组合技术上完全可行。核心通信协议（HTTP + SSE + mDNS）在两个平台都有成熟支持。
+    Tauri 为 Mac 端带来了 GUI 能力和更小的体积；Expo RN 为 iOS 端带来了热更新和更快的迭代速度。
+    所有在 SwiftUI 版本中发现的 10 个 Bug 都可以在新架构中从设计层面避免。
+    <br><br>
+    <strong>关键决策点</strong>：现有 Watch app 可以不改动，因为 Bridge 的 HTTP/SSE 协议不变——Watch 直连 Bridge 的通道照常工作。
+  </div>
+</div>
+
+</body>
+</html>

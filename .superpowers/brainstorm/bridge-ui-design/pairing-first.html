@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="zh-Hans">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>首启 / 配对 — Bridge UI</title>
+  <link rel="stylesheet" href="/files/shared.css" />
+  <style>
+    .hero {
+      text-align: center;
+      padding: 0.5rem 0 1.25rem;
+    }
+    .hero h2 {
+      margin: 0 0 0.35rem;
+      font-size: 1.35rem;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+    }
+    .hero p {
+      margin: 0;
+      color: var(--text2);
+      font-size: 0.92rem;
+      max-width: 28rem;
+      margin-left: auto;
+      margin-right: auto;
+    }
+    .pairing-code {
+      font-size: 2.25rem;
+      letter-spacing: 0.42em;
+      margin: 1.5rem 0 1rem;
+    }
+    .hint-card {
+      margin-top: 1.25rem;
+      padding: 0.85rem 1rem;
+      background: rgba(62, 232, 200, 0.06);
+      border: 1px solid rgba(62, 232, 200, 0.2);
+      border-radius: var(--radius-sm);
+      font-size: 0.82rem;
+      color: var(--text2);
+      text-align: left;
+    }
+    .hint-card strong {
+      color: var(--accent);
+    }
+    .footer-links {
+      display: flex;
+      justify-content: center;
+      gap: 1rem;
+      margin-top: 1.5rem;
+      font-size: 0.82rem;
+    }
+    .footer-links a {
+      color: var(--text2);
+      text-decoration: underline;
+      text-underline-offset: 3px;
+    }
+  </style>
+</head>
+<body>
+  <a class="nav-back" href="/files/index.html">← 返回索引</a>
+  <div class="window-frame" style="max-width: 520px">
+    <div class="titlebar">
+      <div class="traffic"><span class="r"></span><span class="y"></span><span class="g"></span></div>
+      <div class="titlebar-title">Claude Watch Bridge</div>
+      <div style="width: 52px"></div>
+    </div>
+    <div class="window-body">
+      <div class="hero">
+        <span class="badge dot" style="margin-bottom: 1rem">服务运行中</span>
+        <h2>与 iPhone 配对</h2>
+        <p>打开 Claude Watch，选择本机 Bridge，输入下方配对码。</p>
+      </div>
+
+      <div class="pairing-code">482910</div>
+
+      <div class="btn-row" style="justify-content: center">
+        <button type="button" class="btn btn-primary">复制配对码</button>
+        <button type="button" class="btn btn-ghost">刷新</button>
+      </div>
+
+      <div class="hint-card">
+        <strong>提示</strong> · 手机与 Mac 需在同一 Wi‑Fi。若未发现设备，可在 App 中手动输入 Mac 的局域网 IP 与端口 <strong>7860</strong>（若占用会自动递增）。
+      </div>
+
+      <div class="footer-links">
+        <a href="#">打开完整仪表板</a>
+        <a href="#">Hooks 设置</a>
+      </div>
+    </div>
+  </div>
+  <p class="design-note">设计说明：窄窗口适合「向导式首启」或从托盘「仅显示配对」弹出。完整功能仍由 dashboard 承担。</p>
+</body>
+</html>

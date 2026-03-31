@@ -1,0 +1,547 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Agent Watch — UI 设计稿 2/5：主面板</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600&family=Noto+Sans+SC:wght@300;400;600;700&family=DM+Sans:ital,wght@0,400;0,500;0,600;0,700&display=swap');
+
+  :root {
+    --bg: #09090b;
+    --phone-bg: #000;
+    --surface: #18181b;
+    --surface2: #27272a;
+    --border: #3f3f46;
+    --accent: #f97316;
+    --blue: #3b82f6;
+    --green: #22c55e;
+    --red: #ef4444;
+    --yellow: #eab308;
+    --purple: #a855f7;
+    --text: #fafafa;
+    --text2: #a1a1aa;
+    --text3: #71717a;
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    font-family: 'DM Sans', 'Noto Sans SC', sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    padding: 32px;
+    line-height: 1.5;
+  }
+
+  h1 { font-size: 24px; font-weight: 700; margin-bottom: 4px; }
+  .page-sub { color: var(--text2); font-size: 13px; margin-bottom: 32px; }
+
+  .mockup-row {
+    display: flex;
+    gap: 40px;
+    justify-content: center;
+    flex-wrap: wrap;
+    margin-bottom: 40px;
+  }
+
+  .phone {
+    width: 280px;
+    border: 2px solid var(--border);
+    border-radius: 36px;
+    background: var(--phone-bg);
+    padding: 20px 0;
+    overflow: hidden;
+    flex-shrink: 0;
+  }
+
+  .phone-notch {
+    width: 100px; height: 28px;
+    background: var(--phone-bg);
+    border-radius: 0 0 16px 16px;
+    margin: 0 auto 8px;
+    border: 1px solid var(--surface2);
+    border-top: none;
+  }
+
+  .phone-screen { padding: 0 14px 14px; min-height: 500px; display: flex; flex-direction: column; }
+  .phone-label { text-align: center; font-size: 12px; font-weight: 600; color: var(--text2); margin-top: 12px; }
+  .phone-label-sub { text-align: center; font-size: 10px; color: var(--text3); margin-top: 2px; }
+
+  /* Header bar */
+  .header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 12px;
+    padding-bottom: 8px;
+    border-bottom: 1px solid var(--surface2);
+  }
+
+  .header-left {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .header-logo {
+    width: 28px; height: 28px; border-radius: 8px;
+    background: linear-gradient(135deg, var(--accent), #ea580c);
+    display: flex; align-items: center; justify-content: center;
+    font-size: 14px; color: white; font-weight: 700;
+  }
+
+  .header-title { font-size: 14px; font-weight: 600; }
+
+  .header-gear {
+    width: 28px; height: 28px; border-radius: 8px;
+    background: var(--surface2);
+    display: flex; align-items: center; justify-content: center;
+    font-size: 14px; color: var(--text3); cursor: pointer;
+  }
+
+  /* Connection banner */
+  .conn-banner {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 10px;
+    border-radius: 10px;
+    margin-bottom: 12px;
+    font-size: 11px;
+  }
+
+  .conn-banner.connected {
+    background: rgba(34,197,94,0.08);
+    border: 1px solid rgba(34,197,94,0.2);
+    color: var(--green);
+  }
+
+  .conn-banner.reconnecting {
+    background: rgba(234,179,8,0.08);
+    border: 1px solid rgba(234,179,8,0.2);
+    color: var(--yellow);
+  }
+
+  .conn-banner.disconnected {
+    background: rgba(239,68,68,0.08);
+    border: 1px solid rgba(239,68,68,0.2);
+    color: var(--red);
+  }
+
+  .conn-dot {
+    width: 7px; height: 7px; border-radius: 50%;
+    flex-shrink: 0;
+  }
+
+  .conn-dot.green { background: var(--green); }
+  .conn-dot.yellow { background: var(--yellow); animation: blink 1s infinite; }
+  .conn-dot.red { background: var(--red); }
+
+  @keyframes blink { 50% { opacity: 0.3; } }
+
+  .conn-name { font-weight: 600; }
+
+  /* Approval banner */
+  .approval-banner {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 10px;
+    border-radius: 10px;
+    background: rgba(249,115,22,0.08);
+    border: 1px solid rgba(249,115,22,0.25);
+    margin-bottom: 12px;
+    cursor: pointer;
+  }
+
+  .approval-banner-icon {
+    width: 24px; height: 24px; border-radius: 6px;
+    background: var(--accent);
+    display: flex; align-items: center; justify-content: center;
+    font-size: 12px; color: white; flex-shrink: 0;
+  }
+
+  .approval-banner-text { flex: 1; }
+  .approval-banner-title { font-size: 11px; font-weight: 600; color: var(--accent); }
+  .approval-banner-sub { font-size: 10px; color: var(--text3); }
+  .approval-banner-arrow { color: var(--text3); font-size: 14px; }
+
+  /* Section label */
+  .section-label {
+    font-size: 10px; font-weight: 700; color: var(--text3);
+    text-transform: uppercase; letter-spacing: 1px;
+    margin-bottom: 8px;
+  }
+
+  /* Session card */
+  .session-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 12px;
+    margin-bottom: 8px;
+    cursor: pointer;
+    transition: border-color 0.15s;
+  }
+
+  .session-card:hover, .session-card.active-tap {
+    border-color: var(--text3);
+  }
+
+  .session-card-header {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 8px;
+  }
+
+  .agent-icon {
+    width: 28px; height: 28px; border-radius: 8px;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 14px; font-weight: 700; color: white; flex-shrink: 0;
+  }
+
+  .agent-icon.claude { background: linear-gradient(135deg, #d97706, #ea580c); }
+  .agent-icon.codex { background: linear-gradient(135deg, #2563eb, #7c3aed); }
+  .agent-icon.gemini { background: linear-gradient(135deg, #0ea5e9, #06b6d4); }
+
+  .session-info { flex: 1; min-width: 0; }
+  .session-name { font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .session-cwd { font-size: 10px; color: var(--text3); font-family: 'JetBrains Mono', monospace; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+  .session-badge {
+    font-size: 9px; font-weight: 700; padding: 2px 6px;
+    border-radius: 4px; text-transform: uppercase; letter-spacing: 0.3px;
+    flex-shrink: 0;
+  }
+
+  .badge-running { background: rgba(34,197,94,0.15); color: var(--green); }
+  .badge-waiting { background: rgba(249,115,22,0.15); color: var(--accent); }
+  .badge-ended { background: rgba(113,113,122,0.15); color: var(--text3); }
+
+  .session-preview {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 10px;
+    color: var(--text3);
+    background: rgba(0,0,0,0.3);
+    border-radius: 6px;
+    padding: 6px 8px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .session-preview .cmd { color: var(--green); }
+  .session-preview .sys { color: var(--blue); }
+
+  /* Empty state */
+  .empty-state {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    padding: 32px 0;
+  }
+
+  .empty-icon {
+    font-size: 40px;
+    margin-bottom: 12px;
+    opacity: 0.4;
+  }
+
+  .empty-title { font-size: 14px; font-weight: 600; color: var(--text2); margin-bottom: 4px; }
+  .empty-sub { font-size: 11px; color: var(--text3); line-height: 1.5; }
+
+  /* Annotations */
+  .annotations { max-width: 800px; margin: 0 auto; }
+  .anno-title { font-size: 14px; font-weight: 600; margin-bottom: 12px; color: var(--text2); }
+  .anno-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .anno-item { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 12px; font-size: 12px; }
+  .anno-num { display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; border-radius: 50%; background: var(--accent); color: white; font-size: 10px; font-weight: 700; margin-right: 6px; }
+  .anno-text { color: var(--text2); line-height: 1.5; }
+
+  @media (max-width: 900px) {
+    .mockup-row { flex-direction: column; align-items: center; }
+    .anno-grid { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+
+<h1>📱 Page 2/5 — 主面板 (Dashboard)</h1>
+<p class="page-sub">连接状态 + Session 列表 + 审批提醒横幅</p>
+
+<div class="mockup-row">
+
+  <!-- State 1: Connected with sessions -->
+  <div>
+    <div class="phone">
+      <div class="phone-notch"></div>
+      <div class="phone-screen">
+        <div class="header">
+          <div class="header-left">
+            <div class="header-logo">A</div>
+            <div class="header-title">Agent Watch</div>
+          </div>
+          <div class="header-gear">⚙</div>
+        </div>
+
+        <div class="conn-banner connected">
+          <div class="conn-dot green"></div>
+          <span><span class="conn-name">Steve's MacBook Pro</span> · SSE</span>
+        </div>
+
+        <div class="section-label">活跃会话 (2)</div>
+
+        <div class="session-card">
+          <div class="session-card-header">
+            <div class="agent-icon claude">C</div>
+            <div class="session-info">
+              <div class="session-name">Claude · my-api</div>
+              <div class="session-cwd">~/projects/my-api</div>
+            </div>
+            <div class="session-badge badge-running">Running</div>
+          </div>
+          <div class="session-preview">
+            <span class="cmd">$ npm test</span>
+          </div>
+        </div>
+
+        <div class="session-card">
+          <div class="session-card-header">
+            <div class="agent-icon codex">X</div>
+            <div class="session-info">
+              <div class="session-name">Codex · claude-watch</div>
+              <div class="session-cwd">~/Codes/xcode/claude-watch</div>
+            </div>
+            <div class="session-badge badge-waiting">Approval</div>
+          </div>
+          <div class="session-preview">
+            <span class="sys">⚠ Permission: Edit server.js</span>
+          </div>
+        </div>
+
+        <div style="margin-top:4px;"></div>
+        <div class="section-label">已结束</div>
+
+        <div class="session-card" style="opacity:0.5;">
+          <div class="session-card-header">
+            <div class="agent-icon claude" style="opacity:0.5;">C</div>
+            <div class="session-info">
+              <div class="session-name">Claude · website</div>
+              <div class="session-cwd">~/projects/website</div>
+            </div>
+            <div class="session-badge badge-ended">Ended</div>
+          </div>
+        </div>
+
+      </div>
+    </div>
+    <div class="phone-label">有活跃 Session</div>
+    <div class="phone-label-sub">活跃排前（按 agent 颜色区分），已结束灰显排后</div>
+  </div>
+
+  <!-- State 2: With approval banner -->
+  <div>
+    <div class="phone">
+      <div class="phone-notch"></div>
+      <div class="phone-screen">
+        <div class="header">
+          <div class="header-left">
+            <div class="header-logo">A</div>
+            <div class="header-title">Agent Watch</div>
+          </div>
+          <div class="header-gear">⚙</div>
+        </div>
+
+        <div class="conn-banner connected">
+          <div class="conn-dot green"></div>
+          <span><span class="conn-name">Steve's MacBook Pro</span> · SSE</span>
+        </div>
+
+        <div class="approval-banner">
+          <div class="approval-banner-icon">!</div>
+          <div class="approval-banner-text">
+            <div class="approval-banner-title">Codex · claude-watch 需要审批</div>
+            <div class="approval-banner-sub">Run: npm install express — 8:42 剩余</div>
+          </div>
+          <div class="approval-banner-arrow">›</div>
+        </div>
+
+        <div class="section-label">活跃会话 (2)</div>
+
+        <div class="session-card active-tap">
+          <div class="session-card-header">
+            <div class="agent-icon claude">C</div>
+            <div class="session-info">
+              <div class="session-name">Claude · my-api</div>
+              <div class="session-cwd">~/projects/my-api</div>
+            </div>
+            <div class="session-badge badge-running">Running</div>
+          </div>
+          <div class="session-preview">
+            <span class="sys">Edit utils.ts</span>
+          </div>
+        </div>
+
+        <div class="session-card">
+          <div class="session-card-header">
+            <div class="agent-icon codex">X</div>
+            <div class="session-info">
+              <div class="session-name">Codex · claude-watch</div>
+              <div class="session-cwd">~/Codes/xcode/claude-watch</div>
+            </div>
+            <div class="session-badge badge-waiting">Approval</div>
+          </div>
+          <div class="session-preview">
+            <span class="sys">⚠ Permission: Run npm install</span>
+          </div>
+        </div>
+
+      </div>
+    </div>
+    <div class="phone-label">有审批等待</div>
+    <div class="phone-label-sub">橙色横幅提醒，点击跳转到需审批的 Session</div>
+  </div>
+
+  <!-- State 3: Empty / Waiting -->
+  <div>
+    <div class="phone">
+      <div class="phone-notch"></div>
+      <div class="phone-screen">
+        <div class="header">
+          <div class="header-left">
+            <div class="header-logo">A</div>
+            <div class="header-title">Agent Watch</div>
+          </div>
+          <div class="header-gear">⚙</div>
+        </div>
+
+        <div class="conn-banner connected">
+          <div class="conn-dot green"></div>
+          <span><span class="conn-name">Steve's MacBook Pro</span> · SSE</span>
+        </div>
+
+        <div class="empty-state">
+          <div class="empty-icon">🖥</div>
+          <div class="empty-title">等待 Session...</div>
+          <div class="empty-sub">在 Mac 终端中启动 Claude Code<br>或 Codex，会话将自动出现</div>
+        </div>
+
+      </div>
+    </div>
+    <div class="phone-label">无活跃 Session</div>
+    <div class="phone-label-sub">已连接但无 CLI 运行中</div>
+  </div>
+
+</div>
+
+<!-- Reconnecting / Disconnected states -->
+<div class="mockup-row">
+  <div>
+    <div class="phone">
+      <div class="phone-notch"></div>
+      <div class="phone-screen">
+        <div class="header">
+          <div class="header-left">
+            <div class="header-logo">A</div>
+            <div class="header-title">Agent Watch</div>
+          </div>
+          <div class="header-gear">⚙</div>
+        </div>
+
+        <div class="conn-banner reconnecting">
+          <div class="conn-dot yellow"></div>
+          <span>正在重连 <span class="conn-name">Steve's MacBook Pro</span>...</span>
+        </div>
+
+        <div class="section-label">活跃会话 (1)</div>
+
+        <div class="session-card">
+          <div class="session-card-header">
+            <div class="agent-icon claude">C</div>
+            <div class="session-info">
+              <div class="session-name">Claude · my-api</div>
+              <div class="session-cwd">~/projects/my-api</div>
+            </div>
+            <div class="session-badge badge-running">Running</div>
+          </div>
+          <div class="session-preview" style="color:var(--yellow);">
+            ⏳ 连接中断，事件可能延迟
+          </div>
+        </div>
+
+        <div style="flex:1;"></div>
+      </div>
+    </div>
+    <div class="phone-label">重连中</div>
+    <div class="phone-label-sub">SSE 断线，指数退避重连中</div>
+  </div>
+
+  <div>
+    <div class="phone">
+      <div class="phone-notch"></div>
+      <div class="phone-screen">
+        <div class="header">
+          <div class="header-left">
+            <div class="header-logo">A</div>
+            <div class="header-title">Agent Watch</div>
+          </div>
+          <div class="header-gear">⚙</div>
+        </div>
+
+        <div class="conn-banner disconnected">
+          <div class="conn-dot red"></div>
+          <span>已断开连接</span>
+        </div>
+
+        <div style="background:var(--surface);border-radius:10px;padding:14px;margin-bottom:12px;">
+          <div style="font-size:12px;font-weight:600;margin-bottom:6px;">无法连接到 Bridge</div>
+          <div style="font-size:11px;color:var(--text3);line-height:1.5;margin-bottom:10px;">请确认 Mac 上的 Bridge 服务器正在运行，且与 iPhone 在同一 WiFi 网络。</div>
+          <button style="width:100%;padding:8px;border:none;border-radius:8px;background:var(--accent);color:white;font-size:12px;font-weight:600;font-family:inherit;cursor:pointer;">重新连接</button>
+        </div>
+
+        <div style="flex:1;"></div>
+      </div>
+    </div>
+    <div class="phone-label">已断开</div>
+    <div class="phone-label-sub">Bridge 不可达，提示排查步骤</div>
+  </div>
+</div>
+
+<!-- Annotations -->
+<div class="annotations">
+  <div class="anno-title">交互说明</div>
+  <div class="anno-grid">
+    <div class="anno-item">
+      <span class="anno-num">1</span>
+      <span class="anno-text">顶部连接横幅实时反映 SSE 状态：绿色 Connected / 黄色闪烁 Reconnecting / 红色 Disconnected。显示 Mac 名称和传输模式。</span>
+    </div>
+    <div class="anno-item">
+      <span class="anno-num">2</span>
+      <span class="anno-text">Session 列表分两区：活跃（running/waitingApproval）排前面，已结束灰显排后面。已结束的 60 秒后自动移除。</span>
+    </div>
+    <div class="anno-item">
+      <span class="anno-num">3</span>
+      <span class="anno-text">每个 SessionCard 显示：agent 图标（颜色区分）、displayName、cwd 路径、状态 badge、最后一行终端预览。点击进入 Session 详情。</span>
+    </div>
+    <div class="anno-item">
+      <span class="anno-num">4</span>
+      <span class="anno-text">当有其他 Session 的 pending approval 时，顶部出现橙色审批横幅，显示来源和倒计时。点击横幅跳转到该 Session 并弹出审批弹窗。</span>
+    </div>
+    <div class="anno-item">
+      <span class="anno-num">5</span>
+      <span class="anno-text">右上角齿轮进入设置页（取消配对/诊断信息）。</span>
+    </div>
+    <div class="anno-item">
+      <span class="anno-num">6</span>
+      <span class="anno-text">重连中状态下，Session 数据保留（不清空），卡片内显示黄色提示"连接中断，事件可能延迟"。断开状态提供"重新连接"按钮和排查指引。</span>
+    </div>
+  </div>
+</div>
+
+</body>
+</html>

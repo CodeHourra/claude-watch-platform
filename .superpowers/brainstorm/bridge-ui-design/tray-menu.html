@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="zh-Hans">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>系统托盘 · 菜单 — Bridge UI</title>
+  <link rel="stylesheet" href="/files/shared.css" />
+  <style>
+    body {
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: flex-start;
+      padding-top: 3rem;
+      background: radial-gradient(ellipse 120% 80% at 50% -20%, #1a2830 0%, var(--bg0) 45%);
+    }
+    .menubar-fake {
+      width: 100%;
+      max-width: 640px;
+      height: 28px;
+      background: rgba(255, 255, 255, 0.04);
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      padding: 0 12px;
+      font-size: 0.72rem;
+      color: var(--text2);
+      margin-bottom: 2rem;
+    }
+    .tray-pop {
+      width: 260px;
+      background: rgba(30, 30, 38, 0.92);
+      backdrop-filter: blur(20px);
+      -webkit-backdrop-filter: blur(20px);
+      border: 1px solid var(--border-strong);
+      border-radius: 10px;
+      box-shadow: 0 16px 48px rgba(0, 0, 0, 0.5), 0 0 0 1px rgba(255, 255, 255, 0.04) inset;
+      overflow: hidden;
+    }
+    .tray-header {
+      padding: 10px 12px 8px;
+      border-bottom: 1px solid var(--border);
+    }
+    .tray-header .app-line {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-weight: 700;
+      font-size: 0.82rem;
+    }
+    .tray-icon {
+      width: 22px;
+      height: 22px;
+      border-radius: 5px;
+      background: linear-gradient(135deg, #3ee8c8, #2a9d8f);
+    }
+    .tray-meta {
+      margin-top: 6px;
+      font-family: var(--mono);
+      font-size: 0.68rem;
+      color: var(--text2);
+      line-height: 1.5;
+    }
+    .menu-item {
+      padding: 9px 14px;
+      font-size: 0.86rem;
+      color: var(--text);
+      border-bottom: 1px solid transparent;
+    }
+    .menu-item:hover {
+      background: rgba(255, 255, 255, 0.06);
+    }
+    .menu-item.muted {
+      color: var(--text2);
+      font-size: 0.78rem;
+      padding-top: 6px;
+      padding-bottom: 6px;
+    }
+    .menu-item.danger {
+      color: var(--danger);
+    }
+    .sep {
+      height: 1px;
+      background: var(--border);
+      margin: 4px 0;
+    }
+    .caption {
+      max-width: 280px;
+      margin-top: 1.25rem;
+      font-size: 0.78rem;
+      color: var(--text2);
+      text-align: center;
+      line-height: 1.5;
+    }
+  </style>
+</head>
+<body>
+  <a class="nav-back" href="/files/index.html" style="align-self: flex-start; margin-left: 1.5rem">← 返回索引</a>
+  <div class="menubar-fake">● ● ● &nbsp; Claude Watch Bridge — 设计示意（非真实菜单栏）</div>
+
+  <div class="tray-pop">
+    <div class="tray-header">
+      <div class="app-line">
+        <div class="tray-icon" aria-hidden="true"></div>
+        Claude Watch Bridge
+      </div>
+      <div class="tray-meta">
+        :7860 · SSE 2 · Hooks ✓<br />
+        状态 · 已连接
+      </div>
+    </div>
+    <div class="menu-item">打开仪表板</div>
+    <div class="sep"></div>
+    <div class="menu-item">复制配对码</div>
+    <div class="menu-item muted">复制状态页 URL…</div>
+    <div class="sep"></div>
+    <div class="menu-item">安装 Hooks</div>
+    <div class="menu-item">卸载 Hooks</div>
+    <div class="sep"></div>
+    <div class="menu-item danger">退出 Bridge</div>
+  </div>
+
+  <p class="caption">实现提示：macOS 上建议 <strong>右键</strong>打开菜单；左键可配置为「仅显示主窗口」以避免与系统习惯冲突。状态区为只读摘要，减少打开完整窗口的次数。</p>
+</body>
+</html>

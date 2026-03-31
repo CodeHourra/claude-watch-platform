@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="zh-Hans">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>主窗口 · 仪表板 — Bridge UI</title>
+  <link rel="stylesheet" href="/files/shared.css" />
+</head>
+<body>
+  <a class="nav-back" href="/files/index.html">← 返回索引</a>
+  <div class="window-frame">
+    <div class="titlebar">
+      <div class="traffic"><span class="r"></span><span class="y"></span><span class="g"></span></div>
+      <div class="titlebar-title">Claude Watch Bridge</div>
+      <div style="width: 52px"></div>
+    </div>
+    <div class="window-body">
+      <div class="tabs">
+        <div class="tab active">概览</div>
+        <div class="tab">会话</div>
+        <div class="tab">Hooks</div>
+        <div class="tab">日志</div>
+      </div>
+
+      <div class="grid-main">
+        <div style="display: flex; flex-direction: column; gap: 1rem">
+          <div class="card">
+            <div style="display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 0.5rem">
+              <h3 style="margin: 0">连接状态</h3>
+              <span class="badge dot">已连接</span>
+            </div>
+            <dl class="meta-row">
+              <dt>监听端口</dt>
+              <dd>7860</dd>
+              <dt>Bridge ID</dt>
+              <dd>8f2a·c91b·4e7d·…</dd>
+              <dt>SSE 客户端</dt>
+              <dd>2</dd>
+              <dt>待处理权限</dt>
+              <dd>0</dd>
+            </dl>
+          </div>
+
+          <div class="card">
+            <h3>配对</h3>
+            <p style="margin: 0 0 0.5rem; font-size: 0.85rem; color: var(--text2)">在 iOS 上输入下方 6 位码（约 5 分钟内有效）</p>
+            <div class="pairing-code">482910</div>
+            <div class="btn-row">
+              <button type="button" class="btn btn-primary">复制配对码</button>
+              <button type="button" class="btn btn-ghost">刷新配对码</button>
+            </div>
+          </div>
+
+          <div class="card">
+            <h3>会话</h3>
+            <div class="session-item">
+              <span class="agent-pill">claude</span>
+              <div style="flex: 1; min-width: 0">
+                <div style="font-weight: 600">claude-watch</div>
+                <div style="font-size: 0.78rem; color: var(--text2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis">~/Codes/xcode/claude-watch</div>
+              </div>
+              <span style="font-size: 0.75rem; color: var(--ok); font-weight: 600">运行中</span>
+            </div>
+            <div class="session-item">
+              <span class="agent-pill">codex</span>
+              <div style="flex: 1; min-width: 0">
+                <div style="font-weight: 600">api-worker</div>
+                <div style="font-size: 0.78rem; color: var(--text2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis">~/Work/api-worker</div>
+              </div>
+              <span style="font-size: 0.75rem; color: var(--ok); font-weight: 600">运行中</span>
+            </div>
+          </div>
+        </div>
+
+        <div style="display: flex; flex-direction: column; gap: 1rem">
+          <div class="card">
+            <h3>Hooks</h3>
+            <div class="hook-line">
+              <span>Claude <code style="font-size: 0.75rem; opacity: 0.8">settings.json</code></span>
+              <span class="ok">已安装</span>
+            </div>
+            <div class="hook-line">
+              <span>Codex <code style="font-size: 0.75rem; opacity: 0.8">codex-watch</code></span>
+              <span class="ok">已就绪</span>
+            </div>
+            <div class="hook-line">
+              <span>与当前端口一致</span>
+              <span class="ok">7860</span>
+            </div>
+            <div class="btn-row">
+              <button type="button" class="btn btn-primary" style="font-size: 0.82rem; padding: 0.45rem 0.85rem">重新安装</button>
+              <button type="button" class="btn btn-ghost" style="font-size: 0.82rem; padding: 0.45rem 0.85rem">卸载</button>
+            </div>
+          </div>
+
+          <div class="card">
+            <h3>活动</h3>
+            <p style="margin: 0 0 0.5rem; font-size: 0.8rem; color: var(--text2)">轮询摘要（非完整 SSE）</p>
+            <div class="log-preview">
+[09:41:22] port=7860 sse=2 buf=142 perm=0 state=connected<br />
+[09:41:20] port=7860 sse=2 buf=140 perm=0 state=connected<br />
+[09:41:18] tool-output · Bash · session a1b2…<br />
+[09:41:15] session · running · claude · claude-watch
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <p class="design-note">设计说明：主窗口以「概览」为默认 Tab，配对与会话同列堆叠，右侧固定 Hooks + 活动，减少眼球跳动。实现时 Tab 可懒加载内容区。</p>
+</body>
+</html>
