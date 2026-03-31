@@ -98,6 +98,8 @@ cw --bridge 127.0.0.1:7860 claude  # 手动指定 Bridge 地址
 ### 生命周期
 
 1. **发现 Bridge**：`--bridge` 参数 > `CW_BRIDGE` 环境变量 > 扫描端口 7860-7869
+   - 扫描时验证目标是 CW Bridge：`GET /status` 检查响应中包含 `bridgeId` 字段
+   - 非 Bridge 服务会返回非预期响应，跳过该端口继续扫描
 2. **创建 PTY pair**：master 由 cw 持有，slave 给 Claude 进程
 3. **Spawn Claude**：连接 slave 端，透传所有参数，设置 `TERM=xterm-256color`
 4. **创建 Unix socket**：路径 `/tmp/cw-<session_id>.sock`
@@ -110,17 +112,26 @@ cw --bridge 127.0.0.1:7860 claude  # 手动指定 Bridge 地址
 
 ### Unix Socket 协议
 
+每条消息为单行 JSON + `\n`，通过 Unix domain socket 发送。
+
 ```json
 // Bridge → cw: 输入注入
 {"type": "input", "text": "fix the login bug\n"}
-// cw → Bridge: 响应
+// cw → Bridge: 成功响应
 {"ok": true}
+// cw → Bridge: 失败响应
+{"ok": false, "error": "pty closed"}
 
 // Bridge → cw: 状态查询
 {"type": "status"}
 // cw → Bridge: 响应
 {"alive": true, "pid": 12345, "agent": "claude"}
 ```
+
+错误处理：
+- Bridge 连接 socket 失败（ECONNREFUSED / ENOENT）→ 标记 session `ended`，清理残留 socket 文件
+- Bridge 写入后 3 秒未收到响应 → 视为 cw 无响应，返回 500 给 iOS
+- `cw` 崩溃时 `/tmp/cw-<id>.sock` 可能残留 → Bridge 心跳超时后主动 `unlink` 清理
 
 ### Bridge 不可用时的行为
 
@@ -141,6 +152,54 @@ cw --bridge 127.0.0.1:7860 claude  # 手动指定 Bridge 地址
 POST /cw/register     - cw 会话注册
 POST /cw/unregister   - cw 会话注销
 POST /cw/heartbeat    - cw 心跳保活
+```
+
+认证策略：`/cw/*` 路由仅限 localhost 调用（`cw` 进程运行在同一台机器）。通过 axum 中间件校验请求来源 IP 为 `127.0.0.1`，不要求 Bearer token。这与 Claude hooks 回调到 `127.0.0.1` 的安全模型一致。
+
+#### `POST /cw/register`
+
+```json
+// Request
+{
+  "sessionId": "uuid-string",
+  "pid": 12345,
+  "agent": "claude",           // "claude" | "codex"
+  "cwd": "/Users/steve/project",
+  "socketPath": "/tmp/cw-uuid.sock"
+}
+
+// Response 200
+{
+  "ok": true,
+  "sessionId": "uuid-string",
+  "bridgeId": "bridge-uuid"
+}
+
+// Response 400 (invalid agent / missing fields)
+{ "error": "Invalid agent: gemini" }
+```
+
+#### `POST /cw/unregister`
+
+```json
+// Request
+{ "sessionId": "uuid-string" }
+
+// Response 200
+{ "ok": true }
+```
+
+#### `POST /cw/heartbeat`
+
+```json
+// Request
+{ "sessionId": "uuid-string" }
+
+// Response 200
+{ "ok": true }
+
+// Response 404 (session not found)
+{ "error": "No session with that ID" }
 ```
 
 ### 2.2 数据结构扩展
@@ -202,14 +261,35 @@ iOS 端调用 `POST /command` 完全不变，Bridge 内部自动选择通道。
 
 扫描路径：`~/.claude/projects/<project-key>/<session-id>.jsonl`
 
-增量读取逻辑：
+#### Project Key 映射策略
 
-1. 扫描 `~/.claude/projects/` 下最近修改的 JSONL 文件
-2. 记录每个文件的读取偏移量（offset）
-3. 读取新增部分，按行解析
+Claude CLI 的 project key 由绝对路径编码而来（如 `/Users/steve/project-a` → `-Users-steve-project-a`）。采用与 `codex_monitor.rs` 相同的策略：**遍历 + 读 JSONL 头部初始化**，不复现 Claude 的编码算法。
+
+具体流程：
+1. 遍历 `~/.claude/projects/` 下所有子目录中最近修改的 `.jsonl` 文件
+2. 读取文件头部（前 64KB），解析 JSONL 首行获取 session 元信息
+3. 从元信息中提取 `cwd` 和 `session_id`（如果有），与 `cw` 注册的 session 匹配
+
+#### 多会话同目录的关联
+
+多个 `cw` 会话可能运行在相同 cwd 下，产生同一 `~/.claude/projects/<key>/` 目录下的不同 JSONL 文件。区分方式：
+- Claude JSONL 文件名本身是会话 UUID（如 `abc-123.jsonl`）
+- JSONL 头部包含进程相关元信息
+- 优先通过文件修改时间与 `cw` 注册时间的接近度匹配
+- 如果 Claude JSONL 中存在 session ID 字段，直接用 ID 精确匹配
+
+#### 增量读取逻辑
+
+参照 `codex_monitor.rs` 的 `read_codex_session_file_delta` 模式：
+
+1. 扫描 `~/.claude/projects/` 下最近修改的 JSONL 文件（限制 25 个）
+2. 记录每个文件的读取偏移量（offset）和行缓冲余量（remainder）
+3. 读取新增部分，按 `\n` 分行解析
 4. 将 JSONL 条目转换为 SSE 事件推送
 
-JSONL → SSE 事件映射：
+Claude JSONL 每行是一个完整的 JSON 对象（非流式 delta），对应一个完整的消息块。同一个 assistant turn 中的 text、thinking、tool_use 会写为多条独立 JSONL 行，无需跨行合并。
+
+#### JSONL → SSE 事件映射
 
 | JSONL `type` | content block `type` | SSE 事件 | payload |
 |---|---|---|---|
@@ -222,8 +302,6 @@ JSONL → SSE 事件映射：
 | `progress` | — | `chat-progress` | `{hookEvent, hookName}` |
 
 轮询频率：每 1.5 秒一次（与 Codex monitor 一致）。
-
-会话关联：通过 cwd → project key 映射将 JSONL 文件绑定到正确的 session。
 
 ### 2.6 `cw` 安装/卸载
 
@@ -277,6 +355,22 @@ Tauri IPC commands：
 `sessionStore` 新增：
 
 ```typescript
+// ChatMessage 联合类型
+interface ChatMessageBase {
+  id: string          // 唯一 ID（SSE event id 或生成）
+  timestamp: number
+  sessionId: string
+}
+
+type ChatMessage =
+  | ChatMessageBase & { type: 'user'; text: string }
+  | ChatMessageBase & { type: 'assistant'; text: string }
+  | ChatMessageBase & { type: 'thinking'; text: string; durationMs?: number }
+  | ChatMessageBase & { type: 'tool-call'; toolName: string; toolInput: Record<string, unknown> }
+  | ChatMessageBase & { type: 'tool-result'; toolUseId: string; content: string; isError?: boolean }
+  | ChatMessageBase & { type: 'progress'; hookEvent: string; hookName: string }
+
+// Store 扩展
 chatMessages: Map<string, ChatMessage[]>  // sessionId → 结构化消息
 appendChatMessage(sessionId: string, msg: ChatMessage): void
 clearChatMessages(sessionId: string): void
@@ -291,7 +385,15 @@ clearChatMessages(sessionId: string): void
 - **Chat 模式**（默认）：结构化消息 + 输入框
 - **Terminal 模式**：原始 PTY 输出（现有 `TerminalView`），保留为调试视图
 
-有 `cw` session 且 JSONL 数据可用时默认 Chat，否则降级 Terminal。
+模式可用性规则：
+
+| Session 来源 | Chat 模式 | Terminal 模式 | 默认 |
+|---|---|---|---|
+| `cw` 注册 | ✅ JSONL 数据 + 输入框 | ❌ 不可用（Bridge 无 PTY 读句柄）| Chat |
+| Bridge spawn | ✅ JSONL 数据 + 输入框 | ✅ PTY 输出 | Chat |
+| Hook 检测 (legacy) | ✅ JSONL 数据（只读） | ✅ PTY 输出（如有） | Chat |
+
+注：`cw` 会话的 PTY 由 `cw` 进程持有，Bridge 没有读取通道，因此 Terminal 模式对 `cw` 会话不可用。如果未来需要，可在 Unix socket 协议中扩展 output 流，但当前设计不包含此功能。
 
 ### 3.6 权限审批
 
@@ -309,9 +411,19 @@ clearChatMessages(sessionId: string): void
 | `cw` 退出/崩溃 | PTY 关闭 → Claude SIGHUP → Bridge 检测超时 → session ended |
 | iOS 切后台再回来 | SSE 重连 + 环形缓冲重放，无缝恢复 |
 
+## SSE 缓冲策略
+
+当前 `SseHub` 环形缓冲容量为 500 条。引入 `chat-*` 事件后，活跃对话可能产生大量事件（thinking + tool_use + tool_result 等），需要评估是否足够。
+
+应对策略：
+- 保持 500 条缓冲不变（一个活跃对话通常 50-200 条事件，500 足够覆盖）
+- iOS 重连时如果 `Last-Event-ID` 超出缓冲范围，降级为从 JSONL 文件重新加载完整历史
+- Bridge 在 `handle_events` 的 sync 阶段推送当前 session 的 chat 快照（类似现有 session state sync）
+
 ## 不在范围内
 
 - 逐键实时同步（当前为消息级粒度）
 - Bridge spawn 的 session 改造（保持现有 PTY 直写方式）
 - WebSocket 迁移（沿用 SSE + HTTP POST）
 - 非 `cw` 会话的 hooks 机制变更（保留为 legacy）
+- `cw` 会话的 Terminal 模式（`cw` PTY 输出流转发）
