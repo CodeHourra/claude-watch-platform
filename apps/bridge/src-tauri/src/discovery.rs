@@ -5,10 +5,33 @@ use std::collections::HashMap;
 use std::net::{Ipv4Addr, UdpSocket};
 use uuid::Uuid;
 
-fn detect_lan_ipv4() -> Ipv4Addr {
-    let Ok(socket) = UdpSocket::bind("0.0.0.0:0") else {
-        return Ipv4Addr::new(127, 0, 0, 1);
-    };
+pub fn detect_lan_ipv4() -> Ipv4Addr {
+    detect_all_lan_ipv4().into_iter().next().unwrap_or(Ipv4Addr::new(127, 0, 0, 1))
+}
+
+pub fn detect_all_lan_ipv4() -> Vec<Ipv4Addr> {
+    let mut addrs = Vec::new();
+    if let Ok(ifaces) = if_addrs() {
+        for addr in ifaces {
+            if !addr.is_loopback() && !addr.ip().is_unspecified() {
+                if let std::net::IpAddr::V4(v4) = addr.ip() {
+                    if !v4.is_link_local() {
+                        addrs.push(v4);
+                    }
+                }
+            }
+        }
+    }
+    if addrs.is_empty() {
+        if let Some(ip) = detect_via_udp() {
+            addrs.push(ip);
+        }
+    }
+    addrs
+}
+
+fn detect_via_udp() -> Option<Ipv4Addr> {
+    let socket = UdpSocket::bind("0.0.0.0:0").ok()?;
     let _ = socket.connect("8.8.8.8:80");
     socket
         .local_addr()
@@ -17,7 +40,10 @@ fn detect_lan_ipv4() -> Ipv4Addr {
             std::net::IpAddr::V4(v4) => Some(v4),
             _ => None,
         })
-        .unwrap_or_else(|| Ipv4Addr::new(127, 0, 0, 1))
+}
+
+fn if_addrs() -> std::io::Result<Vec<if_addrs::Interface>> {
+    if_addrs::get_if_addrs()
 }
 
 fn hostname_label() -> String {

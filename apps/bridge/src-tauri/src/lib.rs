@@ -20,7 +20,7 @@ use std::ops::Deref;
 use std::time::Duration;
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::TrayIconBuilder;
-use tauri::Manager;
+use tauri::{ActivationPolicy, Manager};
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -99,6 +99,7 @@ pub fn run() {
                     let id = event.id.as_ref();
                     match id {
                         "show" => {
+                            let _ = app.set_activation_policy(ActivationPolicy::Regular);
                             if let Some(w) = app.get_webview_window("main") {
                                 let _ = w.show();
                                 let _ = w.set_focus();
@@ -148,6 +149,7 @@ pub fn run() {
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                 api.prevent_close();
                 let _ = window.hide();
+                let _ = window.app_handle().set_activation_policy(ActivationPolicy::Accessory);
             }
         })
         .invoke_handler(tauri::generate_handler![

@@ -3,6 +3,8 @@ import { invoke } from "@tauri-apps/api/core";
 export type AppStatus = {
   bridgeId: string;
   port: number;
+  lanIp: string;
+  lanIps: string[];
   pairingCode: string;
   bridgeState: string;
   sseClients: number;

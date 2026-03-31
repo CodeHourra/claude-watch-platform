@@ -95,9 +95,11 @@ impl SseHub {
     }
 
     /// Replay buffer; caller sends sync via [`Self::send_direct_to`], then [`Self::register_complete`].
-    pub fn register_begin(&self, last_event_id: Option<u64>) -> (mpsc::UnboundedSender<String>, mpsc::UnboundedReceiver<String>) {
+    /// Returns (tx, rx, snapshot_id) where snapshot_id is next_id at replay time.
+    pub fn register_begin(&self, last_event_id: Option<u64>) -> (mpsc::UnboundedSender<String>, mpsc::UnboundedReceiver<String>, u64) {
         let (tx, rx) = mpsc::unbounded_channel();
         let g = self.inner.lock().expect("sse poisoned");
+        let snapshot_id = g.next_id;
         for entry in g.buffer.iter() {
             if let Some(lid) = last_event_id {
                 if entry.id <= lid {
@@ -106,12 +108,32 @@ impl SseHub {
             }
             let _ = tx.send(format_sse_message(entry));
         }
-        (tx, rx)
+        (tx, rx, snapshot_id)
     }
 
-    pub fn register_complete(&self, tx: mpsc::UnboundedSender<String>) {
+    /// Finalize registration: replay any buffer events pushed between register_begin and now,
+    /// then add client to fan-out list (no gap).
+    pub fn register_complete(&self, tx: mpsc::UnboundedSender<String>, snapshot_id: u64) {
         let mut g = self.inner.lock().expect("sse poisoned");
+        for entry in g.buffer.iter() {
+            if entry.id > snapshot_id {
+                let _ = tx.send(format_sse_message(entry));
+            }
+        }
         g.clients.push(tx);
+    }
+
+    /// Return buffered events since a given ID (for HTTP polling fallback).
+    pub fn events_since(&self, since_id: Option<u64>) -> Vec<SseEntry> {
+        let g = self.inner.lock().expect("sse poisoned");
+        g.buffer
+            .iter()
+            .filter(|e| match since_id {
+                Some(sid) => e.id > sid,
+                None => true,
+            })
+            .cloned()
+            .collect()
     }
 
     pub fn client_count(&self) -> usize {

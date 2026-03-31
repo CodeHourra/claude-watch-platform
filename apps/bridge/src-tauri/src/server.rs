@@ -148,7 +148,7 @@ async fn handle_events(State(st): State<HttpState>, headers: HeaderMap) -> Respo
         }
     }
 
-    let (tx, rx) = st.bridge.sse.register_begin(last_id);
+    let (tx, rx, snapshot_id) = st.bridge.sse.register_begin(last_id);
     {
         let inner = st.bridge.inner.read().await;
         for (sid, slot) in &inner.sessions {
@@ -175,7 +175,7 @@ async fn handle_events(State(st): State<HttpState>, headers: HeaderMap) -> Respo
                 .send_direct_to(&tx, "permission-request", pl, Some(synth.session_id));
         }
     }
-    st.bridge.sse.register_complete(tx);
+    st.bridge.sse.register_complete(tx, snapshot_id);
 
     let (body_tx, body_rx) = tokio::sync::mpsc::unbounded_channel::<Result<Bytes, Infallible>>();
     tokio::spawn(async move {
@@ -194,7 +194,7 @@ async fn handle_events(State(st): State<HttpState>, headers: HeaderMap) -> Respo
                     }
                 }
                 _ = interval.tick() => {
-                    if body_tx.send(Ok(Bytes::from_static(b":heartbeat\n\n"))).is_err() {
+                    if body_tx.send(Ok(Bytes::from_static(b"event: heartbeat\ndata: {}\n\n"))).is_err() {
                         break;
                     }
                 }
@@ -465,7 +465,10 @@ async fn handle_command(
                 )
                     .into_response();
             };
-            let cmd_bytes = cmd_str.clone();
+            let mut cmd_bytes = cmd_str.clone();
+            if !cmd_bytes.ends_with('\n') {
+                cmd_bytes.push('\n');
+            }
             let bridge = st.bridge.clone();
             tokio::spawn(async move {
                 tokio::time::sleep(Duration::from_millis(500)).await;
@@ -507,9 +510,14 @@ async fn handle_command(
             )
                 .into_response();
         };
+        let pty_input = if cmd_str.ends_with('\n') {
+            cmd_str.clone()
+        } else {
+            format!("{}\n", cmd_str)
+        };
         let mut g = pty.lock().await;
         if let Some(stdin) = g.stdin.as_mut() {
-            if stdin.write_all(cmd_str.as_bytes()).await.is_err() {
+            if stdin.write_all(pty_input.as_bytes()).await.is_err() {
                 return (
                     StatusCode::INTERNAL_SERVER_ERROR,
                     Json(json!({ "error": "write failed" })),
@@ -676,12 +684,38 @@ async fn handle_hook_error(
     Json(json!({ "ok": true }))
 }
 
+async fn handle_events_poll(
+    State(st): State<HttpState>,
+    headers: HeaderMap,
+) -> impl IntoResponse {
+    {
+        let inner = st.bridge.inner.read().await;
+        if !pairing::require_auth(&inner, bearer(&headers)) {
+            return (StatusCode::UNAUTHORIZED, Json(json!({ "error": "Unauthorized" }))).into_response();
+        }
+    }
+
+    let since = headers
+        .get("Last-Event-ID")
+        .and_then(|v| v.to_str().ok())
+        .and_then(|s| s.parse::<u64>().ok());
+
+    let entries = st.bridge.sse.events_since(since);
+    let events: Vec<Value> = entries
+        .into_iter()
+        .map(|e| json!({ "id": e.id, "event": e.event, "data": e.data }))
+        .collect();
+
+    Json(json!({ "events": events })).into_response()
+}
+
 pub fn router(bridge: Arc<BridgeState>) -> axum::Router {
     let st = HttpState { bridge };
     axum::Router::new()
         .route("/pair", post(handle_pair))
         .route("/command", post(handle_command))
         .route("/events", get(handle_events))
+        .route("/events/poll", get(handle_events_poll))
         .route("/status", get(handle_status))
         .route("/hooks/tool-output", post(handle_hook_tool_output))
         .route("/hooks/permission", post(handle_hook_permission))

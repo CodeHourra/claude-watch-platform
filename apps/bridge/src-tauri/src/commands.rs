@@ -1,5 +1,6 @@
 //! Tauri IPC (dashboard).
 
+use crate::discovery;
 use crate::hooks::{self, HookStatus};
 use crate::pairing;
 use crate::sessions::get_sessions_snapshot;
@@ -14,6 +15,8 @@ use tauri::State;
 pub struct AppStatus {
     pub bridge_id: String,
     pub port: u16,
+    pub lan_ip: String,
+    pub lan_ips: Vec<String>,
     pub pairing_code: String,
     pub bridge_state: String,
     pub sse_clients: usize,
@@ -28,6 +31,8 @@ pub async fn get_status(bridge: State<'_, Arc<BridgeState>>) -> Result<AppStatus
     Ok(AppStatus {
         bridge_id: inner.bridge_id.to_string(),
         port: inner.bound_port,
+        lan_ip: discovery::detect_lan_ipv4().to_string(),
+        lan_ips: discovery::detect_all_lan_ipv4().iter().map(|ip| ip.to_string()).collect(),
         pairing_code: pairing,
         bridge_state: inner.bridge_state.clone(),
         sse_clients: bridge.sse.client_count(),

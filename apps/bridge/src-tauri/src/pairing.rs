@@ -5,7 +5,6 @@ use crate::state::{
 };
 use rand::Rng;
 use rand::RngCore;
-use serde_json::json;
 
 fn now_ms() -> u64 {
     chrono::Utc::now().timestamp_millis() as u64
@@ -58,17 +57,14 @@ pub fn record_rate_limit_attempt(inner: &mut BridgeInner) {
     inner.rate_limit_attempts += 1;
 }
 
-pub fn require_auth(inner: &BridgeInner, auth_header: Option<&str>) -> bool {
-    let Some(auth) = auth_header else {
+pub fn require_auth(inner: &BridgeInner, token: Option<&str>) -> bool {
+    let Some(input) = token else {
         return false;
     };
-    let Some(rest) = auth.strip_prefix("Bearer ") else {
+    let Some(stored) = &inner.session_token else {
         return false;
     };
-    let Some(tok) = &inner.session_token else {
-        return false;
-    };
-    rest == tok
+    input == stored
 }
 
 /// Ensure a valid pairing code exists; returns current code.
@@ -114,11 +110,6 @@ pub async fn complete_pairing(state: &BridgeState, code: &str) -> Result<String,
     inner.bridge_state = "connected".into();
 
     drop(inner);
-    state.sse.push(
-        "session",
-        json!({ "state": "connected" }),
-        None,
-    );
     Ok(token)
 }
 
