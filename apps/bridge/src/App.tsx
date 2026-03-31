@@ -99,7 +99,6 @@ function App() {
 
   return (
     <div className="bridge-shell">
-      <h1 className="bridge-title">Claude Watch Bridge</h1>
       {err && <div className="error">{err}</div>}
 
       <nav className="tabs" aria-label="主区域">

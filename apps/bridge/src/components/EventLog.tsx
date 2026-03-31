@@ -14,7 +14,7 @@ export function EventLog({ status }: { status: AppStatus | null }) {
   }, [status]);
 
   return (
-    <div className="card">
+    <div className="card card-flex">
       <h3>活动</h3>
       <p className="muted">轮询摘要（非完整 SSE）</p>
       <pre className="log-preview">{lines.join("\n") || "—"}</pre>
