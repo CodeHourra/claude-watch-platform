@@ -2,6 +2,7 @@
 
 use crate::codex_monitor;
 use crate::cw_routes;
+use crate::cw_socket;
 use crate::pairing::{self, PairingError};
 use crate::sessions::{
     self, find_most_recent_active_id, find_most_recent_running_id, get_sessions_snapshot,
@@ -348,6 +349,53 @@ async fn handle_command(
                 let cwd = slot.cwd.clone();
                 let _folder = slot.folder_name.clone();
                 if no_pty {
+                    if let Some(ref cw_info) = slot.cw {
+                        let socket_path = cw_info.socket_path.clone();
+                        drop(inner);
+                        let pty_input = if cmd_str.ends_with('\n') {
+                            cmd_str.clone()
+                        } else {
+                            format!("{}\n", cmd_str)
+                        };
+                        match cw_socket::write_to_cw(&socket_path, &pty_input).await {
+                            Ok(_) => {
+                                return (
+                                    StatusCode::OK,
+                                    Json(json!({
+                                        "ok": true,
+                                        "sessionId": sid.to_string(),
+                                        "agent": agent,
+                                        "via": "cw",
+                                    })),
+                                )
+                                    .into_response();
+                            }
+                            Err(e) => {
+                                let mut inner = st.bridge.inner.write().await;
+                                if let Some(slot) = inner.sessions.get_mut(&sid) {
+                                    slot.state = "ended".into();
+                                    if let Some(ref cw) = slot.cw {
+                                        let _ = std::fs::remove_file(&cw.socket_path);
+                                    }
+                                    slot.cw = None;
+                                }
+                                drop(inner);
+                                st.bridge.sse.push(
+                                    "session",
+                                    json!({
+                                        "state": "ended",
+                                        "reason": "cw-socket-failed",
+                                    }),
+                                    Some(sid),
+                                );
+                                return (
+                                    StatusCode::INTERNAL_SERVER_ERROR,
+                                    Json(json!({ "error": format!("cw socket: {}", e) })),
+                                )
+                                    .into_response();
+                            }
+                        }
+                    }
                     let prompt = cmd_str.trim_end_matches('\n').trim();
                     if prompt.is_empty() {
                         return (StatusCode::BAD_REQUEST, Json(json!({ "error": "Empty command" }))).into_response();
