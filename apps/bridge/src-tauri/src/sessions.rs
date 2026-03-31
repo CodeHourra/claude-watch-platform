@@ -108,6 +108,7 @@ pub fn resolve_hook_session(inner: &mut BridgeInner, body: &serde_json::Value, s
             state: "running".into(),
             created_at: chrono::Utc::now().timestamp_millis(),
             pty: None,
+            cw: None,
         },
     );
 
@@ -238,6 +239,7 @@ pub async fn spawn_session(state: Arc<BridgeState>, agent: &str, cwd: PathBuf) -
                 state: "running".into(),
                 created_at: chrono::Utc::now().timestamp_millis(),
                 pty: Some(bundle.clone()),
+                cw: None,
             },
         );
     }

@@ -39,6 +39,16 @@ pub struct PtyBundle {
     pub stdin: Option<ChildStdin>,
 }
 
+pub struct CwSession {
+    pub session_id: Uuid,
+    pub pid: u32,
+    pub agent: String,
+    pub cwd: PathBuf,
+    pub socket_path: PathBuf,
+    pub registered_at: i64,
+    pub last_heartbeat: i64,
+}
+
 pub struct SessionSlot {
     pub id: Uuid,
     pub agent: String,
@@ -47,10 +57,21 @@ pub struct SessionSlot {
     pub state: String,
     pub created_at: i64,
     pub pty: Option<Arc<Mutex<PtyBundle>>>,
+    pub cw: Option<CwSession>,
 }
 
 #[derive(Default, Clone)]
 pub struct CodexFileState {
+    pub offset: u64,
+    pub remainder: String,
+    pub session_id: Option<String>,
+    pub cwd: Option<String>,
+    pub created_at: Option<i64>,
+    pub initialized: bool,
+}
+
+#[derive(Default, Clone)]
+pub struct ClaudeFileState {
     pub offset: u64,
     pub remainder: String,
     pub session_id: Option<String>,
@@ -109,6 +130,7 @@ pub struct BridgeInner {
     pub pending_permission_bodies: HashMap<String, serde_json::Value>,
 
     pub codex_session_files: HashMap<PathBuf, CodexFileState>,
+    pub claude_session_files: HashMap<PathBuf, ClaudeFileState>,
     pub codex_pending_tool_calls: HashMap<String, PendingToolCall>,
     pub codex_exec_approval_candidates: HashMap<String, ExecApprovalCandidate>,
     pub codex_synthetic_permissions: HashMap<String, SyntheticPerm>,
@@ -140,6 +162,7 @@ impl BridgeState {
             pending_permission_tx: HashMap::new(),
             pending_permission_bodies: HashMap::new(),
             codex_session_files: HashMap::new(),
+            claude_session_files: HashMap::new(),
             codex_pending_tool_calls: HashMap::new(),
             codex_exec_approval_candidates: HashMap::new(),
             codex_synthetic_permissions: HashMap::new(),

@@ -256,6 +256,7 @@ fn touch_external_session(
             state: "running".into(),
             created_at: created_at.unwrap_or_else(|| chrono::Utc::now().timestamp_millis()),
             pty: None,
+            cw: None,
         },
     );
     sse.push(
