@@ -20,6 +20,7 @@ interface SessionState {
   appendLine: (sessionId: string, line: TerminalLine) => void
   setActivity: (sessionId: string, activity: SessionActivity) => void
   removeEnded: (thresholdMs: number) => void
+  clearEnded: () => void
   setActive: (sessionId: string) => void
   clearLines: (sessionId: string) => void
   reset: () => void
@@ -177,6 +178,18 @@ export const useSessionStore = create<SessionState>()((set) => ({
           session.endedAt != null &&
           now - session.endedAt > thresholdMs
         if (!isExpired) {
+          updated.set(id, session)
+        }
+      }
+      return { sessions: updated }
+    })
+  },
+
+  clearEnded: () => {
+    set((state) => {
+      const updated = new Map<string, Session>()
+      for (const [id, session] of state.sessions) {
+        if (session.activity !== 'ended') {
           updated.set(id, session)
         }
       }

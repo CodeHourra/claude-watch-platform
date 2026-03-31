@@ -1,21 +1,18 @@
-import React, { useCallback, useState } from 'react'
+import React, { useCallback } from 'react'
 import {
   Platform,
   Pressable,
   StyleSheet,
   Text,
-  TextInput,
   View,
 } from 'react-native'
 import { useLocalSearchParams, router } from 'expo-router'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useSessionStore } from '@/stores/sessionStore'
-import { bridgeService } from '@/services/bridgeService'
 import { ApprovalSheet } from '@/components/ApprovalSheet'
 import { TerminalView } from '@/components/TerminalView'
 import type { AgentType, SessionActivity } from '@/types/session'
 
-const MONO_FONT = Platform.select({ ios: 'Menlo', default: 'monospace' })
 
 const agentConfig: Record<AgentType, { letter: string; color: string }> = {
   claude: { letter: 'C', color: '#f97316' },
@@ -55,24 +52,6 @@ export default function SessionDetailScreen() {
     useCallback((s) => s.sessions.get(id ?? ''), [id]),
   )
   const clearLines = useSessionStore((s) => s.clearLines)
-  const appendLine = useSessionStore((s) => s.appendLine)
-  const [inputText, setInputText] = useState('')
-
-  const handleSend = useCallback(() => {
-    const text = inputText.trim()
-    if (!text || !id) return
-
-    appendLine(id, {
-      id: `cmd-${Date.now()}`,
-      text: `> ${text}`,
-      type: 'command',
-      sessionId: id,
-      timestamp: Date.now(),
-    })
-
-    bridgeService.sendCommand(text, id).catch(() => {})
-    setInputText('')
-  }, [inputText, id, appendLine])
 
   if (!session) {
     return (
@@ -113,31 +92,12 @@ export default function SessionDetailScreen() {
       {/* Terminal */}
       <TerminalView sessionId={session.id} />
 
-      {/* Command bar */}
-      <View style={[styles.commandBar, { paddingBottom: Math.max(insets.bottom, 8) }]}>
+      {/* Toolbar */}
+      <View style={[styles.toolbar, { paddingBottom: Math.max(insets.bottom, 8) }]}>
         <Pressable onPress={() => clearLines(session.id)} hitSlop={8} style={styles.clearBtn}>
           <Text style={styles.clearIcon}>🗑</Text>
         </Pressable>
-
-        <TextInput
-          style={styles.input}
-          value={inputText}
-          onChangeText={setInputText}
-          placeholder="输入命令..."
-          placeholderTextColor="#52525b"
-          returnKeyType="send"
-          onSubmitEditing={handleSend}
-          autoCapitalize="none"
-          autoCorrect={false}
-        />
-
-        <Pressable
-          onPress={handleSend}
-          hitSlop={8}
-          style={[styles.sendBtn, !inputText.trim() && styles.sendBtnDisabled]}
-        >
-          <Text style={styles.sendIcon}>↑</Text>
-        </Pressable>
+        <Text style={styles.toolbarHint}>会话输出 · 只读</Text>
       </View>
 
       <ApprovalSheet sessionId={id ?? ''} />
@@ -225,11 +185,11 @@ const styles = StyleSheet.create({
     textTransform: 'uppercase',
     letterSpacing: 0.5,
   },
-  // Command bar
-  commandBar: {
+  // Toolbar
+  toolbar: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: 8,
+    paddingHorizontal: 12,
     paddingTop: 8,
     gap: 8,
     borderTopWidth: StyleSheet.hairlineWidth,
@@ -245,33 +205,8 @@ const styles = StyleSheet.create({
   clearIcon: {
     fontSize: 16,
   },
-  input: {
-    flex: 1,
-    height: 36,
-    backgroundColor: '#18181b',
-    borderRadius: 8,
-    paddingHorizontal: 10,
-    color: '#d4d4d8',
-    fontSize: 13,
-    fontFamily: MONO_FONT,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: '#27272a',
-  },
-  sendBtn: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    backgroundColor: '#f97316',
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  sendBtnDisabled: {
-    opacity: 0.4,
-  },
-  sendIcon: {
-    color: '#fff',
-    fontSize: 18,
-    fontWeight: '700',
-    lineHeight: 20,
+  toolbarHint: {
+    color: '#52525b',
+    fontSize: 12,
   },
 })

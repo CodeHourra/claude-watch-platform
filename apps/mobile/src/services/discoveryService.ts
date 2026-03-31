@@ -2,26 +2,16 @@ import AsyncStorage from '@react-native-async-storage/async-storage'
 import Zeroconf from 'react-native-zeroconf'
 
 const SERVICE_TYPE = '_claude-watch._tcp.'
-const DISCOVERY_TIMEOUT_MS = 10_000
-const MAX_RETRIES = 3
+const BONJOUR_TIMEOUT_MS = 4_000
 const CACHE_KEY = 'last_bridge_address'
-const STATUS_FETCH_TIMEOUT_MS = 3_000
-const RETRY_DELAY_MS = 800
+const STATUS_FETCH_TIMEOUT_MS = 2_000
+const PORT_START = 7860
+const PORT_END = 7869
 
 export interface DiscoveredBridge {
   host: string
   port: number
   name: string
-}
-
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms))
-}
-
-function pickHost(addresses: string[]): string | null {
-  if (!addresses.length) return null
-  const v4 = addresses.find((a) => !a.includes(':'))
-  return v4 ?? addresses[0] ?? null
 }
 
 function statusUrl(host: string, port: number): string {
@@ -35,31 +25,43 @@ class DiscoveryService {
   async discover(): Promise<DiscoveredBridge> {
     const cached = await this.getCachedAddress()
     if (cached && (await this.checkReachable(cached.host, cached.port))) {
+      console.log('[discovery] using cached bridge:', cached.host, cached.port)
       return cached
     }
 
-    for (let attempt = 0; attempt < MAX_RETRIES; attempt++) {
-      try {
-        const bridge = await this.bonjourDiscover()
-        await this.cacheAddress(bridge)
-        return bridge
-      } catch {
-        if (attempt < MAX_RETRIES - 1) await sleep(RETRY_DELAY_MS)
-      }
+    try {
+      console.log('[discovery] trying bonjour...')
+      const bridge = await this.bonjourDiscover()
+      console.log('[discovery] bonjour found:', bridge.host, bridge.port)
+      await this.cacheAddress(bridge)
+      return bridge
+    } catch {
+      console.log('[discovery] bonjour failed, skipping')
     }
 
-    throw new Error('Bridge not found. Try entering the IP address manually.')
+    throw new Error('未发现 Bridge，请在 Bridge 端复制 IP 后手动连接')
   }
 
   async discoverAtIP(ip: string): Promise<DiscoveredBridge> {
-    for (let port = 7860; port <= 7869; port++) {
-      if (await this.checkReachable(ip, port)) {
-        const bridge: DiscoveredBridge = { host: ip, port, name: 'manual' }
-        await this.cacheAddress(bridge)
-        return bridge
-      }
+    console.log(`[discovery] scanning IP ${ip} ports ${PORT_START}-${PORT_END}`)
+    const checks = []
+    for (let port = PORT_START; port <= PORT_END; port++) {
+      checks.push(
+        this.checkReachable(ip, port).then((ok) => {
+          console.log(`[discovery] ${ip}:${port} => ${ok ? 'OK' : 'unreachable'}`)
+          return ok ? port : null
+        }),
+      )
     }
-    throw new Error('Bridge not found. Try entering the IP address manually.')
+    const results = await Promise.all(checks)
+    const found = results.find((p) => p !== null)
+    if (found != null) {
+      console.log(`[discovery] found bridge at ${ip}:${found}`)
+      const bridge: DiscoveredBridge = { host: ip, port: found, name: 'manual' }
+      await this.cacheAddress(bridge)
+      return bridge
+    }
+    throw new Error(`未在 ${ip} 的 ${PORT_START}-${PORT_END} 端口找到 Bridge`)
   }
 
   private bonjourDiscover(): Promise<DiscoveredBridge> {
@@ -74,31 +76,24 @@ class DiscoveryService {
         settled = true
         clearTimeout(timer)
         zc.removeAllListeners()
-        try {
-          zc.stop()
-        } catch {
-          /* ignore */
-        }
+        try { zc.stop() } catch { /* ignore */ }
         if (this.zc === zc) this.zc = null
         if (bridge) resolve(bridge)
         else reject(err ?? new Error('discovery failed'))
       }
 
-      const timer = setTimeout(() => {
-        finish(new Error('timeout'))
-      }, DISCOVERY_TIMEOUT_MS)
+      const timer = setTimeout(() => finish(new Error('timeout')), BONJOUR_TIMEOUT_MS)
 
       zc.on('resolved', (service: { name: string; addresses?: string[]; port: number }) => {
-        const host = pickHost(service.addresses ?? [])
+        const addrs = service.addresses ?? []
+        const host = addrs.find((a) => !a.includes(':')) ?? addrs[0] ?? null
         if (!host) return
         void (async () => {
           try {
             if (await this.checkReachable(host, service.port)) {
               finish(undefined, { host, port: service.port, name: service.name })
             }
-          } catch {
-            /* wait for another service or timeout */
-          }
+          } catch { /* wait */ }
         })()
       })
 
@@ -116,12 +111,14 @@ class DiscoveryService {
   }
 
   private async checkReachable(host: string, port: number): Promise<boolean> {
+    const url = statusUrl(host, port)
     const controller = new AbortController()
     const t = setTimeout(() => controller.abort(), STATUS_FETCH_TIMEOUT_MS)
     try {
-      const res = await fetch(statusUrl(host, port), { signal: controller.signal })
+      const res = await fetch(url, { signal: controller.signal })
       return res.ok
-    } catch {
+    } catch (e) {
+      console.warn(`[discovery] fetch ${url} failed:`, (e as Error)?.message ?? e)
       return false
     } finally {
       clearTimeout(t)
@@ -152,11 +149,7 @@ class DiscoveryService {
 
   private stopZeroconfInstance() {
     if (this.zc) {
-      try {
-        this.zc.stop()
-      } catch {
-        /* ignore */
-      }
+      try { this.zc.stop() } catch { /* ignore */ }
       this.zc = null
     }
   }

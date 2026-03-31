@@ -151,6 +151,7 @@ export function routeEvent(event: BridgeEvent): void {
   switch (event.type) {
     case 'session': {
       const id = event.sessionId
+      if (!id) break
       if (event.state === 'running' || event.state === 'connected') {
         const agent = (event.agent ?? 'claude') as AgentType
         session.upsertSession({

@@ -24,6 +24,7 @@ type ListItem = SectionItem | SessionItem
 
 export default function DashboardScreen() {
   const sessions = useSessionStore((s) => s.sessions)
+  const clearEnded = useSessionStore((s) => s.clearEnded)
   const approvals = useApprovalStore((s) => s.approvals)
   const activeApprovalId = useApprovalStore((s) => s.activeApprovalId)
   const activeSessionId = useSessionStore((s) => s.activeSessionId)
@@ -123,6 +124,11 @@ export default function DashboardScreen() {
                   <Text style={styles.sectionTitle}>
                     {item.title} ({item.count})
                   </Text>
+                  {item.id === 'h-ended' && (
+                    <Pressable onPress={clearEnded} hitSlop={8}>
+                      <Text style={styles.clearEndedBtn}>清除</Text>
+                    </Pressable>
+                  )}
                 </View>
               )
             }
@@ -216,6 +222,9 @@ const styles = StyleSheet.create({
 
   // Section headers
   sectionHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
     paddingHorizontal: 16,
     paddingTop: 16,
     paddingBottom: 8,
@@ -226,6 +235,11 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     textTransform: 'uppercase',
     letterSpacing: 0.5,
+  },
+  clearEndedBtn: {
+    color: '#ef4444',
+    fontSize: 13,
+    fontWeight: '500',
   },
 
   listContent: {

@@ -1,4 +1,5 @@
 import { useEffect } from 'react'
+import { router } from 'expo-router'
 import { bridgeService } from '@/services/bridgeService'
 import type { SseConnectionState } from '@/services/sseService'
 import { sseService } from '@/services/sseService'
@@ -40,7 +41,7 @@ export function useSSE() {
     sseService.configure({
       onEvent: (event) => {
         if (event.type === 'error' && event.error === 'TOKEN_REJECTED') {
-          void unpair()
+          void unpair().then(() => router.replace('/pairing'))
           return
         }
         routeEvent(event)

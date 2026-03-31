@@ -19,8 +19,13 @@
       "supportsTablet": false,
       "bundleIdentifier": "com.shobhit.claudewatch",
       "infoPlist": {
+        "NSAppTransportSecurity": {
+          "NSAllowsArbitraryLoads": true,
+          "NSAllowsLocalNetworking": true
+        },
         "NSBonjourServices": [
-          "_claude-watch._tcp"
+          "_claude-watch._tcp",
+          "_claude-watch._tcp."
         ],
         "NSLocalNetworkUsageDescription": "Agent Watch uses the local network to discover and connect to Claude Code bridge servers.",
         "UIBackgroundModes": [

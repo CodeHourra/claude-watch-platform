@@ -44,7 +44,7 @@ export default function PairingScreen() {
         setPhase('codeInput')
       })
       .catch(() => {
-        // stay on discovering — user can manually input
+        setPhase('manualIP')
       })
   }, [])
 

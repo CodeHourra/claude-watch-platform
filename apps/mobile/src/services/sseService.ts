@@ -28,7 +28,6 @@ const SSE_EVENT_TYPES = [
   'permission-cleared',
   'task-complete',
   'stop',
-  'error',
 ] as const
 
 export class SseService {
@@ -52,6 +51,7 @@ export class SseService {
 
   private setState(s: SseConnectionState) {
     if (this._state !== s) {
+      console.log(`[sse] ${this._state} -> ${s}`)
       this._state = s
       this.config?.onStateChange(s)
     }
@@ -78,6 +78,7 @@ export class SseService {
   }
 
   connect(baseURL: string, token: string) {
+    console.log('[sse] connect to', baseURL)
     this.baseURL = baseURL.replace(/\/$/, '')
     this.token = token
     this.failureCount = 0
@@ -123,11 +124,33 @@ export class SseService {
       })
     }
 
+    es.addEventListener('heartbeat', () => {
+      this.resetHeartbeat()
+    })
+
     es.addEventListener('message', () => {
       this.resetHeartbeat()
     })
 
-    es.addEventListener('error', () => {
+    es.addEventListener('error', (e) => {
+      const ev = e as { xhrStatus?: number; data?: string | null; lastEventId?: string | null }
+
+      if (ev.data) {
+        this.resetHeartbeat()
+        if (ev.lastEventId) this.lastEventId = ev.lastEventId
+        const parsed = parseSseData('error', ev.data)
+        if (parsed) this.config?.onEvent(parsed)
+        return
+      }
+
+      console.warn('[sse] connection error, failures:', this.failureCount + 1, 'status:', ev.xhrStatus)
+      if (ev.xhrStatus === 401) {
+        this.stopSSE()
+        this.clearTimers()
+        this.setState('disconnected')
+        this.config?.onEvent({ type: 'error', error: 'TOKEN_REJECTED' })
+        return
+      }
       this.handleSSEError()
     })
   }
@@ -201,12 +224,28 @@ export class SseService {
 
   private async poll() {
     try {
-      const response = await fetch(`${this.baseURL}/status`, {
-        headers: { Authorization: `Bearer ${this.token}` },
-      })
+      const headers: Record<string, string> = {
+        Authorization: `Bearer ${this.token}`,
+      }
+      if (this.lastEventId) {
+        headers['Last-Event-ID'] = this.lastEventId
+      }
+      const response = await fetch(`${this.baseURL}/events/poll`, { headers })
       if (response.status === 401) {
         this.config?.onEvent({ type: 'error', error: 'TOKEN_REJECTED' })
         this.disconnect()
+        return
+      }
+      if (!response.ok) return
+      const body = (await response.json()) as {
+        events?: { id: number; event: string; data: string }[]
+      }
+      if (body.events) {
+        for (const entry of body.events) {
+          this.lastEventId = String(entry.id)
+          const parsed = parseSseData(entry.event, entry.data)
+          if (parsed) this.config?.onEvent(parsed)
+        }
       }
     } catch {
       // polling failure, continue silently
