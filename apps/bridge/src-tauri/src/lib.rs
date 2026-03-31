@@ -61,6 +61,15 @@ pub fn run() {
                 }
             });
 
+            let b = bridge.clone();
+            tauri::async_runtime::spawn(async move {
+                let mut tick = tokio::time::interval(Duration::from_secs(10));
+                loop {
+                    tick.tick().await;
+                    cw_routes::check_cw_heartbeat_timeouts(b.clone()).await;
+                }
+            });
+
             app.manage(bridge.clone());
 
             let show = MenuItem::with_id(app, "show", "打开仪表板", true, None::<&str>)?;

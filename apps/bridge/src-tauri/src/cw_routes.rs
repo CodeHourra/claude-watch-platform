@@ -2,7 +2,7 @@
 
 use crate::server::HttpState;
 use crate::sessions;
-use crate::state::{CwSession, SessionSlot};
+use crate::state::{BridgeState, CwSession, SessionSlot};
 use axum::extract::{ConnectInfo, State};
 use axum::http::StatusCode;
 use axum::response::IntoResponse;
@@ -10,6 +10,7 @@ use axum::Json;
 use serde_json::{json, Value};
 use std::net::SocketAddr;
 use std::path::PathBuf;
+use std::sync::Arc;
 use uuid::Uuid;
 
 pub async fn handle_cw_register(
@@ -220,4 +221,55 @@ pub async fn handle_cw_heartbeat(
     drop(inner);
 
     (StatusCode::OK, Json(json!({ "ok": true }))).into_response()
+}
+
+/// Check for cw sessions whose heartbeat has timed out (>30s).
+/// Mark them as ended and push SSE notification.
+pub async fn check_cw_heartbeat_timeouts(bridge: Arc<BridgeState>) {
+    let now = chrono::Utc::now().timestamp_millis();
+    let timeout_ms: i64 = 30_000;
+
+    let mut timed_out: Vec<(Uuid, String, String)> = vec![];
+
+    {
+        let inner = bridge.inner.read().await;
+        for (id, slot) in &inner.sessions {
+            if slot.state == "running" {
+                if let Some(ref cw) = slot.cw {
+                    if now - cw.last_heartbeat > timeout_ms {
+                        timed_out.push((*id, slot.folder_name.clone(), slot.agent.clone()));
+                    }
+                }
+            }
+        }
+    }
+
+    if timed_out.is_empty() {
+        return;
+    }
+
+    let mut inner = bridge.inner.write().await;
+    for (id, _, _) in &timed_out {
+        if let Some(slot) = inner.sessions.get_mut(id) {
+            if let Some(ref cw) = slot.cw {
+                let _ = std::fs::remove_file(&cw.socket_path);
+            }
+            slot.state = "ended".into();
+            slot.cw = None;
+        }
+    }
+    drop(inner);
+
+    for (id, folder, agent) in timed_out {
+        bridge.sse.push(
+            "session",
+            json!({
+                "state": "ended",
+                "agent": agent,
+                "folderName": folder,
+                "reason": "heartbeat-timeout",
+            }),
+            Some(id),
+        );
+    }
 }
