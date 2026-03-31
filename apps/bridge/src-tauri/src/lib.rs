@@ -15,8 +15,8 @@ mod sse;
 mod state;
 
 use commands::{
-    get_hooks_status_cmd, get_pairing_code, get_sessions, get_status, install_hooks_cmd,
-    uninstall_hooks_cmd,
+    get_cw_status_cmd, get_hooks_status_cmd, get_pairing_code, get_sessions, get_status,
+    install_cw_cmd, install_hooks_cmd, uninstall_cw_cmd, uninstall_hooks_cmd,
 };
 use state::BridgeState;
 use std::ops::Deref;
@@ -172,6 +172,9 @@ pub fn run() {
             install_hooks_cmd,
             uninstall_hooks_cmd,
             get_hooks_status_cmd,
+            install_cw_cmd,
+            uninstall_cw_cmd,
+            get_cw_status_cmd,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

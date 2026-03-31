@@ -8,6 +8,7 @@ use crate::state::{BridgeState, SessionSnapshot};
 use serde::Serialize;
 use std::ops::Deref;
 use std::sync::Arc;
+use tauri::Manager;
 use tauri::State;
 
 #[derive(Debug, Serialize)]
@@ -74,4 +75,62 @@ pub async fn get_hooks_status_cmd(bridge: State<'_, Arc<BridgeState>>) -> Result
         inner.bound_port
     };
     Ok(hooks::get_hooks_status(port))
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CwInstallStatus {
+    pub installed: bool,
+    pub path: Option<String>,
+    pub version_match: bool,
+}
+
+#[tauri::command]
+pub async fn install_cw_cmd(app: tauri::AppHandle) -> Result<CwInstallStatus, String> {
+    let resource = app
+        .path()
+        .resource_dir()
+        .map_err(|e| e.to_string())?
+        .join("binaries/cw");
+    let target = dirs::home_dir()
+        .ok_or("No home dir")?
+        .join(".local/bin/cw");
+    if let Some(parent) = target.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+    }
+    std::fs::copy(&resource, &target).map_err(|e| e.to_string())?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&target, std::fs::Permissions::from_mode(0o755))
+            .map_err(|e| e.to_string())?;
+    }
+    get_cw_status_cmd().await
+}
+
+#[tauri::command]
+pub async fn uninstall_cw_cmd() -> Result<(), String> {
+    let target = dirs::home_dir()
+        .ok_or("No home dir")?
+        .join(".local/bin/cw");
+    if target.exists() {
+        std::fs::remove_file(&target).map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn get_cw_status_cmd() -> Result<CwInstallStatus, String> {
+    let target = dirs::home_dir()
+        .ok_or("No home dir")?
+        .join(".local/bin/cw");
+    Ok(CwInstallStatus {
+        installed: target.exists(),
+        path: if target.exists() {
+            Some(target.display().to_string())
+        } else {
+            None
+        },
+        version_match: true,
+    })
 }
