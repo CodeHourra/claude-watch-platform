@@ -29,7 +29,7 @@
 | `apps/bridge/src-tauri/Cargo.toml` | 添加 `portable-pty`、`base64`；移除 `vt100`、`lazy_static` |
 | `apps/bridge/src-tauri/src/state.rs` | 新增 `PtyRingBuffer`；删除 `cw_pty_transcript`、`cw_pty_sse_buf` |
 | `apps/bridge/src-tauri/src/cw_pty.rs` | 重写为环形缓冲 + pty-raw SSE；删除 vt100 解析 |
-| `apps/bridge/src-tauri/src/server.rs` | 新增 `GET /session/{id}/pty-buffer`；删除 `handle_events` 中的 pty-sync；删除 `handle_hook_tool_output` |
+| `apps/bridge/src-tauri/src/server.rs` | 新增 `GET /session/{id}/pty-buffer`；删除 `handle_events` 中的 pty-sync |
 | `apps/bridge/src-tauri/src/lib.rs` | 删除 `flush_loop` spawn |
 | `apps/bridge/src-tauri/src/bin/cw.rs` | 用 portable-pty 替代 nix PTY 管理 |
 | `apps/mobile/package.json` | 添加 `react-native-webview` 依赖 |
@@ -322,7 +322,11 @@ git add -A && git commit -m "feat(bridge): 重写 cw_pty.rs — 环形缓冲 + p
 
 在 `handle_events` 函数中，删除从 `let running_sids: Vec<Uuid>` 到对应的 `}` 这段代码（约第 179-199 行的 pty-sync 快照推送）。只保留 session state 的直接推送。
 
-- [ ] **Step 3: 删除 lib.rs 中的 flush_loop spawn**
+- [ ] **Step 3: 删除 handle_events 中的 pty-sync 快照推送**
+
+在 `handle_events` 函数中，删除 `let running_sids: Vec<Uuid> = inner...` 到对应 `}` 的整段代码（收集 running session IDs → 遍历推送 pty-sync 快照）。保留 session state 的直接推送逻辑。
+
+- [ ] **Step 4: 删除 lib.rs 中的 flush_loop spawn**
 
 在 `lib.rs` 中删除：
 ```rust
