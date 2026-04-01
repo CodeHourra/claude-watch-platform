@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body { width: 100%; height: 100%; overflow: hidden; background: #0c0c0f; }
+  #terminal { width: 100%; height: 100%; }
+</style>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@xterm/xterm@5/css/xterm.min.css">
+</head>
+<body>
+<div id="terminal"></div>
+<script src="https://cdn.jsdelivr.net/npm/@xterm/xterm@5/lib/xterm.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@xterm/addon-fit@0/lib/addon-fit.min.js"></script>
+<script>
+(function() {
+  var term = new Terminal({
+    fontSize: 13,
+    fontFamily: "'Menlo', 'SF Mono', 'Monaco', monospace",
+    theme: {
+      background: '#0c0c0f',
+      foreground: '#d4d4d8',
+      cursor: '#f97316',
+      selectionBackground: '#f9731644',
+    },
+    scrollback: 5000,
+    convertEol: true,
+    allowProposedApi: true,
+  });
+  var fitAddon = new FitAddon.FitAddon();
+  term.loadAddon(fitAddon);
+  term.open(document.getElementById('terminal'));
+  fitAddon.fit();
+
+  function postToRN(msg) {
+    if (window.ReactNativeWebView) {
+      window.ReactNativeWebView.postMessage(JSON.stringify(msg));
+    }
+  }
+
+  function b64ToUint8(b64) {
+    var raw = atob(b64);
+    var arr = new Uint8Array(raw.length);
+    for (var i = 0; i < raw.length; i++) arr[i] = raw.charCodeAt(i);
+    return arr;
+  }
+
+  window.addEventListener('message', function(e) {
+    var msg;
+    try { msg = JSON.parse(e.data); } catch(_) { return; }
+    switch (msg.type) {
+      case 'init':
+        term.reset();
+        if (msg.data) term.write(b64ToUint8(msg.data));
+        break;
+      case 'write':
+        if (msg.data) term.write(b64ToUint8(msg.data));
+        break;
+      case 'resize':
+        if (msg.cols && msg.rows) term.resize(msg.cols, msg.rows);
+        break;
+      case 'clear':
+        term.reset();
+        break;
+    }
+  });
+
+  document.addEventListener('message', function(e) {
+    window.dispatchEvent(new MessageEvent('message', { data: e.data }));
+  });
+
+  new ResizeObserver(function() {
+    fitAddon.fit();
+    postToRN({ type: 'resize', cols: term.cols, rows: term.rows });
+  }).observe(document.getElementById('terminal'));
+
+  postToRN({ type: 'ready', cols: term.cols, rows: term.rows });
+})();
+</script>
+</body>
+</html>
