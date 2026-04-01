@@ -83,6 +83,10 @@ class BridgeService {
     await this.post('/command', body as Record<string, unknown>)
   }
 
+  async fetchPtyBuffer(sessionId: string): Promise<{ data: string; offset: number } | null> {
+    return this.get<{ data: string; offset: number }>(`/session/${sessionId}/pty-buffer`)
+  }
+
   async respondToApproval(
     permissionId: string,
     optionLabel: string,
