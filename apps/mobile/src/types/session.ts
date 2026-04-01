@@ -8,14 +8,6 @@ export interface SessionMeta {
   termSession?: string
 }
 
-export interface TerminalLine {
-  id: string
-  text: string
-  type: 'command' | 'output' | 'system' | 'error' | 'thinking'
-  sessionId?: string
-  timestamp: number
-}
-
 export interface Session {
   id: string
   agent: AgentType
@@ -23,7 +15,6 @@ export interface Session {
   folderName: string
   displayName: string
   activity: SessionActivity
-  lines: TerminalLine[]
   pendingApprovals: string[]
   meta?: SessionMeta
   startedAt: number

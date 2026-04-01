@@ -10,27 +10,11 @@ export interface SessionEvent {
   meta?: Record<string, unknown>
 }
 
-export interface ToolOutputEvent {
-  type: 'tool-output'
+export interface PtyRawEvent {
+  type: 'pty-raw'
   sessionId?: string
-  tool_name: string
-  tool_input: Record<string, unknown>
-  tool_output?: string
-  source?: string
-}
-
-export interface PtyOutputEvent {
-  type: 'pty-output'
-  sessionId?: string
-  text: string
-}
-
-export interface PtySyncEvent {
-  type: 'pty-sync'
-  sessionId?: string
-  text: string
-  /** When true, replace terminal buffer before applying `text` (SSE reconnect). */
-  full?: boolean
+  b: string
+  off: number
 }
 
 export interface PermissionRequestEvent {
@@ -63,56 +47,14 @@ export interface ErrorEvent {
   error: string
 }
 
-export interface ChatMessageEvent {
-  type: 'chat-message'
-  sessionId?: string
-  role: 'user' | 'assistant'
-  text: string
-}
-
-export interface ChatThinkingEvent {
-  type: 'chat-thinking'
-  sessionId?: string
-  text: string
-}
-
-export interface ChatToolCallEvent {
-  type: 'chat-tool-call'
-  sessionId?: string
-  name: string
-  input: Record<string, unknown>
-}
-
-export interface ChatToolResultEvent {
-  type: 'chat-tool-result'
-  sessionId?: string
-  toolUseId: string
-  content: string
-  isError?: boolean
-}
-
-export interface ChatProgressEvent {
-  type: 'chat-progress'
-  sessionId?: string
-  hookEvent: string
-  hookName: string
-}
-
 export type BridgeEvent =
   | SessionEvent
-  | ToolOutputEvent
-  | PtyOutputEvent
-  | PtySyncEvent
+  | PtyRawEvent
   | PermissionRequestEvent
   | PermissionClearedEvent
   | TaskCompleteEvent
   | StopEvent
   | ErrorEvent
-  | ChatMessageEvent
-  | ChatThinkingEvent
-  | ChatToolCallEvent
-  | ChatToolResultEvent
-  | ChatProgressEvent
 
 export function parseSseData(eventType: string, data: string): BridgeEvent | null {
   try {
