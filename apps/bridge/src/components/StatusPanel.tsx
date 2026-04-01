@@ -29,7 +29,21 @@ export function StatusPanel({ status }: { status: AppStatus | null }) {
         <dd>{status.sseClients}</dd>
         <dt>待处理权限</dt>
         <dd>{status.pendingPermissions}</dd>
+        <dt>数据源偏好</dt>
+        <dd>
+          {status.ingestPreference === "hooks" ? "Hooks" : "PTY"}
+          {!status.hooksInstalled && status.ingestPreference === "hooks" && (
+            <span className="muted" style={{ marginLeft: 8 }}>
+              （Hooks 未安装）
+            </span>
+          )}
+        </dd>
       </dl>
+      {status.degradedReason ? (
+        <p className="muted" style={{ margin: "8px 0 0", fontSize: 13 }}>
+          提示: {status.degradedReason}
+        </p>
+      ) : null}
     </div>
   );
 }

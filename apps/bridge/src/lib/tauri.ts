@@ -10,6 +10,9 @@ export type AppStatus = {
   sseClients: number;
   eventBufferSize: number;
   pendingPermissions: number;
+  ingestPreference: "pty" | "hooks";
+  hooksInstalled: boolean;
+  degradedReason: string | null;
 };
 
 export type SessionSnapshot = {
@@ -43,4 +46,7 @@ export const api = {
   installCw: () => invoke<CwInstallStatus>("install_cw_cmd"),
   uninstallCw: () => invoke<void>("uninstall_cw_cmd"),
   getCwStatus: () => invoke<CwInstallStatus>("get_cw_status_cmd"),
+  getIngestPreference: () => invoke<string>("get_ingest_preference_cmd"),
+  setIngestPreference: (value: "pty" | "hooks") =>
+    invoke<void>("set_ingest_preference_cmd", { value }),
 };

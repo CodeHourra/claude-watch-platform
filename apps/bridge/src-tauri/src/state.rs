@@ -1,6 +1,8 @@
 //! Shared bridge state (pairing, sessions pointer, config).
 
 use crate::binaries;
+use crate::bridge_config;
+use crate::ingest_router::IngestPreference;
 use crate::sse::SseHub;
 use rand::Rng;
 use serde::{Deserialize, Serialize};
@@ -116,6 +118,8 @@ pub struct BridgeInner {
     /// "idle" | "connected"
     pub bridge_state: String,
     pub bound_port: u16,
+    /// Global narrative source preference when PTY/cw and HTTP hooks are both capable.
+    pub ingest_preference: IngestPreference,
     pub claude_bin: Option<PathBuf>,
     pub codex_bin: Option<PathBuf>,
     pub gemini_bin: Option<PathBuf>,
@@ -139,6 +143,7 @@ pub struct BridgeState {
 impl BridgeState {
     pub fn new() -> Arc<Self> {
         let now = chrono::Utc::now().timestamp_millis() as u64;
+        let ingest_preference = bridge_config::load_ingest_preference();
         let mut inner = BridgeInner {
             bridge_id: Uuid::new_v4(),
             session_token: None,
@@ -148,6 +153,7 @@ impl BridgeState {
             rate_limit_window_start_ms: now,
             bridge_state: "idle".into(),
             bound_port: PORT_RANGE_START,
+            ingest_preference,
             claude_bin: binaries::find_claude(),
             codex_bin: binaries::find_codex(),
             gemini_bin: binaries::find_gemini(),

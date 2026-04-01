@@ -1,12 +1,15 @@
 //! Claude Watch — Tauri Mac Bridge (HTTP/SSE + tray + dashboard).
 
 mod binaries;
+mod bridge_config;
 mod commands;
 mod cw_pty;
 mod cw_routes;
 mod cw_socket;
 mod discovery;
 mod hooks;
+mod ingest_gate;
+mod ingest_router;
 mod pairing;
 mod server;
 mod sessions;
@@ -14,8 +17,9 @@ mod sse;
 mod state;
 
 use commands::{
-    get_cw_status_cmd, get_hooks_status_cmd, get_pairing_code, get_sessions, get_status,
-    install_cw_cmd, install_hooks_cmd, uninstall_cw_cmd, uninstall_hooks_cmd,
+    get_cw_status_cmd, get_hooks_status_cmd, get_ingest_preference_cmd, get_pairing_code,
+    get_sessions, get_status, install_cw_cmd, install_hooks_cmd, set_ingest_preference_cmd,
+    uninstall_cw_cmd, uninstall_hooks_cmd,
 };
 use state::BridgeState;
 use std::ops::Deref;
@@ -69,6 +73,9 @@ pub fn run() {
             let sep2 = PredefinedMenuItem::separator(app)?;
             let hooks_in = MenuItem::with_id(app, "hooks_in", "安装 Hooks", true, None::<&str>)?;
             let hooks_out = MenuItem::with_id(app, "hooks_out", "卸载 Hooks", true, None::<&str>)?;
+            let pref_pty = MenuItem::with_id(app, "pref_pty", "数据源偏好: PTY", true, None::<&str>)?;
+            let pref_hooks =
+                MenuItem::with_id(app, "pref_hooks", "数据源偏好: Hooks", true, None::<&str>)?;
             let sep3 = PredefinedMenuItem::separator(app)?;
             let quit = MenuItem::with_id(app, "quit", "退出 Bridge", true, None::<&str>)?;
             let menu = Menu::with_items(
@@ -81,6 +88,8 @@ pub fn run() {
                     &sep2,
                     &hooks_in,
                     &hooks_out,
+                    &pref_pty,
+                    &pref_hooks,
                     &sep3,
                     &quit,
                 ],
@@ -135,6 +144,25 @@ pub fn run() {
                                 eprintln!("[bridge] 卸载 Hooks 失败: {}", e);
                             }
                         }
+                        "pref_pty" => {
+                            let b = bridge_tray.clone();
+                            tauri::async_runtime::spawn(async move {
+                                if let Err(e) = commands::set_ingest_preference_inner(&b, "pty").await
+                                {
+                                    eprintln!("[bridge] 设置 ingest 偏好失败: {}", e);
+                                }
+                            });
+                        }
+                        "pref_hooks" => {
+                            let b = bridge_tray.clone();
+                            tauri::async_runtime::spawn(async move {
+                                if let Err(e) =
+                                    commands::set_ingest_preference_inner(&b, "hooks").await
+                                {
+                                    eprintln!("[bridge] 设置 ingest 偏好失败: {}", e);
+                                }
+                            });
+                        }
                         "quit" => {
                             app.exit(0);
                         }
@@ -160,6 +188,8 @@ pub fn run() {
             install_hooks_cmd,
             uninstall_hooks_cmd,
             get_hooks_status_cmd,
+            get_ingest_preference_cmd,
+            set_ingest_preference_cmd,
             install_cw_cmd,
             uninstall_cw_cmd,
             get_cw_status_cmd,

@@ -1,0 +1,9 @@
+{
+  "_comment": "占位：请替换为真实 PostToolUse POST body（脱敏后）",
+  "session_cwd": "/path/to/project",
+  "tool_name": "Bash",
+  "tool_input": {
+    "command": "echo hello"
+  },
+  "tool_output": "hello\n"
+}

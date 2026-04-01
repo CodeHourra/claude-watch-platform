@@ -36,6 +36,8 @@
 - JSONL watcher 替代了 hook 提供的 tool-output/stop/error 等事件
 - **结论：`cw` 会话不再需要 hooks**，hooks 保留为 legacy 降级方案
 
+**补充（2026-04-01）：** Bridge 侧增加全局 **`ingestPreference`**（PTY / Hooks），在「会话具备 PTY/`cw` 且已安装 HTTP hooks」的双能力场景下对 **叙事类 SSE** 按偏好互斥；权限 `PermissionRequest` 等不在此列。详见 [Bridge 全局 Ingest 偏好设计](./2026-04-01-bridge-ingest-preference-design.md)。
+
 ## 整体架构
 
 ```

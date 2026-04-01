@@ -1,7 +1,9 @@
 //! Tauri IPC (dashboard).
 
+use crate::bridge_config;
 use crate::discovery;
 use crate::hooks::{self, HookStatus};
+use crate::ingest_router::IngestPreference;
 use crate::pairing;
 use crate::sessions::get_sessions_snapshot;
 use crate::state::{BridgeState, SessionSnapshot};
@@ -23,12 +25,19 @@ pub struct AppStatus {
     pub sse_clients: usize,
     pub event_buffer_size: usize,
     pub pending_permissions: usize,
+    /// `"pty"` | `"hooks"`
+    pub ingest_preference: String,
+    pub hooks_installed: bool,
+    pub degraded_reason: Option<String>,
 }
 
 #[tauri::command]
 pub async fn get_status(bridge: State<'_, Arc<BridgeState>>) -> Result<AppStatus, String> {
     let pairing = pairing::get_pairing_code_or_empty(bridge.deref()).await;
     let inner = bridge.inner.read().await;
+    let hs = hooks::get_hooks_status(inner.bound_port);
+    let degraded_reason = (inner.ingest_preference == IngestPreference::Hooks && !hs.claude_hooks_installed)
+        .then_some("hooks_preferred_but_not_installed".to_string());
     Ok(AppStatus {
         bridge_id: inner.bridge_id.to_string(),
         port: inner.bound_port,
@@ -39,6 +48,9 @@ pub async fn get_status(bridge: State<'_, Arc<BridgeState>>) -> Result<AppStatus
         sse_clients: bridge.sse.client_count(),
         event_buffer_size: bridge.sse.buffer_len(),
         pending_permissions: inner.pending_permission_tx.len(),
+        ingest_preference: inner.ingest_preference.as_str().to_string(),
+        hooks_installed: hs.claude_hooks_installed,
+        degraded_reason,
     })
 }
 
@@ -75,6 +87,33 @@ pub async fn get_hooks_status_cmd(bridge: State<'_, Arc<BridgeState>>) -> Result
         inner.bound_port
     };
     Ok(hooks::get_hooks_status(port))
+}
+
+#[tauri::command]
+pub async fn get_ingest_preference_cmd(
+    bridge: State<'_, Arc<BridgeState>>,
+) -> Result<String, String> {
+    let inner = bridge.inner.read().await;
+    Ok(inner.ingest_preference.as_str().to_string())
+}
+
+#[tauri::command]
+pub async fn set_ingest_preference_cmd(
+    bridge: State<'_, Arc<BridgeState>>,
+    value: String,
+) -> Result<(), String> {
+    set_ingest_preference_inner(bridge.deref(), &value).await
+}
+
+/// Used by tray menu (`lib.rs`); `State` is not available there.
+pub async fn set_ingest_preference_inner(bridge: &Arc<BridgeState>, value: &str) -> Result<(), String> {
+    let pref = IngestPreference::from_str(value)
+        .ok_or_else(|| format!("invalid ingest preference: {}", value))?;
+    {
+        let mut inner = bridge.inner.write().await;
+        inner.ingest_preference = pref;
+    }
+    bridge_config::save_ingest_preference(pref).map_err(|e| e.to_string())
 }
 
 #[derive(Debug, Serialize)]

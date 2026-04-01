@@ -1,5 +1,7 @@
 //! cw → Bridge PTY stream: raw ring buffer + base64 SSE.
 
+use crate::ingest_gate;
+use crate::ingest_router::IngestSource;
 use crate::pairing;
 use crate::server::HttpState;
 use crate::state::BridgeState;
@@ -31,11 +33,13 @@ pub async fn ingest(bridge: &Arc<BridgeState>, session_id: Uuid, chunk: &[u8]) {
         before
     };
     let b64 = base64::engine::general_purpose::STANDARD.encode(chunk);
-    bridge.sse.push(
-        "pty-raw",
-        json!({ "b": b64, "off": start_offset }),
-        Some(session_id),
-    );
+    if ingest_gate::allow_narrative_sse(bridge, session_id, IngestSource::PtyOrCw).await {
+        bridge.sse.push(
+            "pty-raw",
+            json!({ "b": b64, "off": start_offset }),
+            Some(session_id),
+        );
+    }
 }
 
 pub async fn get_buffer(

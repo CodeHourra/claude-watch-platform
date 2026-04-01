@@ -3,6 +3,10 @@
 use crate::cw_pty;
 use crate::cw_routes;
 use crate::cw_socket;
+use crate::hooks;
+use crate::ingest_gate;
+use crate::ingest_router::IngestPreference;
+use crate::ingest_router::IngestSource;
 use crate::pairing::{self, PairingError};
 use crate::sessions::{
     self, find_most_recent_active_id, find_most_recent_running_id, get_sessions_snapshot,
@@ -122,6 +126,10 @@ async fn handle_status(State(st): State<HttpState>) -> impl IntoResponse {
     let active_agent = most_recent
         .and_then(|id| inner.sessions.get(&id))
         .map(|s| s.agent.clone());
+    let hs = hooks::get_hooks_status(inner.bound_port);
+    let degraded_reason =
+        (inner.ingest_preference == IngestPreference::Hooks && !hs.claude_hooks_installed)
+            .then_some("hooks_preferred_but_not_installed");
     let body = json!({
         "bridgeId": inner.bridge_id.to_string(),
         "sessionId": inner.bridge_id.to_string(),
@@ -133,8 +141,33 @@ async fn handle_status(State(st): State<HttpState>) -> impl IntoResponse {
         "eventBufferSize": st.bridge.sse.buffer_len(),
         "hasPty": find_most_recent_active_id(&inner).is_some(),
         "activeAgent": active_agent,
+        "ingestPreference": inner.ingest_preference.as_str(),
+        "hooksInstalled": hs.claude_hooks_installed,
+        "degradedReason": degraded_reason,
     });
     Json(body)
+}
+
+/// Best-effort fields for iOS / clients (`hookPhase`, `toolName`).
+fn normalize_hook_tool_output(body: &mut Value) {
+    if body.get("hookPhase").is_none() {
+        let phase = body
+            .get("hook_event_name")
+            .or_else(|| body.get("hookEventName"))
+            .and_then(|v| v.as_str());
+        if let Some(p) = phase {
+            body["hookPhase"] = json!(p);
+        }
+    }
+    if body.get("toolName").is_none() {
+        if let Some(t) = body
+            .get("tool_name")
+            .or_else(|| body.get("tool"))
+            .cloned()
+        {
+            body["toolName"] = t;
+        }
+    }
 }
 
 fn bearer(headers: &HeaderMap) -> Option<&str> {
@@ -503,9 +536,12 @@ async fn handle_hook_tool_output(
         .and_then(|v| v.as_str())
         .unwrap_or("claude");
     body["source"] = json!(source);
-    st.bridge
-        .sse
-        .push("tool-output", body.clone(), Some(sid));
+    normalize_hook_tool_output(&mut body);
+    if ingest_gate::allow_narrative_sse(&st.bridge, sid, IngestSource::Hook).await {
+        st.bridge
+            .sse
+            .push("tool-output", body.clone(), Some(sid));
+    }
     Json(json!({ "ok": true }))
 }
 
@@ -602,7 +638,9 @@ async fn handle_hook_stop(
     let mut inner = st.bridge.inner.write().await;
     let sid = sessions::resolve_hook_session(&mut inner, &body, &st.bridge.sse);
     drop(inner);
-    st.bridge.sse.push("stop", body, Some(sid));
+    if ingest_gate::allow_narrative_sse(&st.bridge, sid, IngestSource::Hook).await {
+        st.bridge.sse.push("stop", body, Some(sid));
+    }
     Json(json!({ "ok": true }))
 }
 
@@ -613,7 +651,9 @@ async fn handle_hook_task_complete(
     let mut inner = st.bridge.inner.write().await;
     let sid = sessions::resolve_hook_session(&mut inner, &body, &st.bridge.sse);
     drop(inner);
-    st.bridge.sse.push("task-complete", body, Some(sid));
+    if ingest_gate::allow_narrative_sse(&st.bridge, sid, IngestSource::Hook).await {
+        st.bridge.sse.push("task-complete", body, Some(sid));
+    }
     Json(json!({ "ok": true }))
 }
 
@@ -624,7 +664,9 @@ async fn handle_hook_error(
     let mut inner = st.bridge.inner.write().await;
     let sid = sessions::resolve_hook_session(&mut inner, &body, &st.bridge.sse);
     drop(inner);
-    st.bridge.sse.push("error", body, Some(sid));
+    if ingest_gate::allow_narrative_sse(&st.bridge, sid, IngestSource::Hook).await {
+        st.bridge.sse.push("error", body, Some(sid));
+    }
     Json(json!({ "ok": true }))
 }
 
