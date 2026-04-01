@@ -9,7 +9,9 @@
       ]
     },
     "types": [
-      "react"
+      "react",
+      "jest",
+      "node"
     ]
   },
   "include": [

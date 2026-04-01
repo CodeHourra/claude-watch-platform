@@ -1,5 +1,4 @@
 import { useSessionStore } from '../../src/stores/sessionStore'
-import type { TerminalLine } from '../../src/types/session'
 
 describe('sessionStore', () => {
   beforeEach(() => {
@@ -20,12 +19,12 @@ describe('sessionStore', () => {
     expect(session!.displayName).toBe('Claude · my-app')
     expect(session!.agent).toBe('claude')
     expect(session!.activity).toBe('running')
-    expect(session!.lines).toEqual([])
+    expect(session!.pendingApprovals).toEqual([])
+    expect(session!.startedAt).toBeDefined()
   })
 
-  it('upsertSession updates existing session without resetting lines', () => {
-    const store = useSessionStore.getState()
-    store.upsertSession({
+  it('upsertSession updates existing session fields', () => {
+    useSessionStore.getState().upsertSession({
       id: 'ses-1',
       agent: 'claude',
       cwd: '/home/user/projects/my-app',
@@ -33,96 +32,20 @@ describe('sessionStore', () => {
       activity: 'running',
     })
 
-    const line: TerminalLine = {
-      id: 'l-1',
-      text: 'hello',
-      type: 'output',
-      timestamp: Date.now(),
-    }
-    useSessionStore.getState().appendLine('ses-1', line)
+    const startedAt = useSessionStore.getState().sessions.get('ses-1')!.startedAt
 
     useSessionStore.getState().upsertSession({
       id: 'ses-1',
       agent: 'claude',
-      cwd: '/home/user/projects/my-app',
+      cwd: '/other/path',
       folderName: 'my-app',
       activity: 'idle',
     })
 
     const session = useSessionStore.getState().sessions.get('ses-1')
     expect(session!.activity).toBe('idle')
-    expect(session!.lines).toHaveLength(1)
-    expect(session!.lines[0].text).toBe('hello')
-  })
-
-  it('appendLine adds to correct session (isolation test)', () => {
-    const store = useSessionStore.getState()
-    store.upsertSession({
-      id: 'ses-A',
-      agent: 'claude',
-      cwd: '/a',
-      folderName: 'a',
-      activity: 'running',
-    })
-    store.upsertSession({
-      id: 'ses-B',
-      agent: 'codex',
-      cwd: '/b',
-      folderName: 'b',
-      activity: 'running',
-    })
-
-    const lineA: TerminalLine = { id: 'la', text: 'line-a', type: 'output', timestamp: 1 }
-    const lineB: TerminalLine = { id: 'lb', text: 'line-b', type: 'output', timestamp: 2 }
-
-    useSessionStore.getState().appendLine('ses-A', lineA)
-    useSessionStore.getState().appendLine('ses-B', lineB)
-
-    const sessions = useSessionStore.getState().sessions
-    expect(sessions.get('ses-A')!.lines).toHaveLength(1)
-    expect(sessions.get('ses-A')!.lines[0].text).toBe('line-a')
-    expect(sessions.get('ses-B')!.lines).toHaveLength(1)
-    expect(sessions.get('ses-B')!.lines[0].text).toBe('line-b')
-  })
-
-  it('appendLine with unknown sessionId auto-creates session', () => {
-    const line: TerminalLine = {
-      id: 'l-g',
-      text: 'global msg',
-      type: 'system',
-      timestamp: Date.now(),
-    }
-
-    useSessionStore.getState().appendLine('_global', line)
-
-    const session = useSessionStore.getState().sessions.get('_global')
-    expect(session).toBeDefined()
-    expect(session!.lines).toHaveLength(1)
-    expect(session!.lines[0].text).toBe('global msg')
-    expect(session!.displayName).toContain('_global')
-  })
-
-  it('appendLine caps at 500 lines', () => {
-    useSessionStore.getState().upsertSession({
-      id: 'ses-cap',
-      agent: 'claude',
-      cwd: '/cap',
-      folderName: 'cap',
-      activity: 'running',
-    })
-
-    for (let i = 0; i < 510; i++) {
-      useSessionStore.getState().appendLine('ses-cap', {
-        id: `l-${i}`,
-        text: `line ${i}`,
-        type: 'output',
-        timestamp: i,
-      })
-    }
-
-    const session = useSessionStore.getState().sessions.get('ses-cap')
-    expect(session!.lines).toHaveLength(500)
-    expect(session!.lines[0].text).toBe('line 10')
+    expect(session!.cwd).toBe('/other/path')
+    expect(session!.startedAt).toBe(startedAt)
   })
 
   it('setActivity updates activity and sets endedAt for ended', () => {
@@ -201,25 +124,6 @@ describe('sessionStore', () => {
     expect(name1).not.toBe(name2)
     expect(name1).toContain('work')
     expect(name2).toContain('personal')
-  })
-
-  it('clearLines clears lines for a session', () => {
-    useSessionStore.getState().upsertSession({
-      id: 'ses-cl',
-      agent: 'claude',
-      cwd: '/c',
-      folderName: 'c',
-      activity: 'running',
-    })
-    useSessionStore.getState().appendLine('ses-cl', {
-      id: 'l-x',
-      text: 'data',
-      type: 'output',
-      timestamp: 1,
-    })
-
-    useSessionStore.getState().clearLines('ses-cl')
-    expect(useSessionStore.getState().sessions.get('ses-cl')!.lines).toHaveLength(0)
   })
 
   it('setActive sets activeSessionId', () => {

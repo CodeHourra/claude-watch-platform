@@ -1,6 +1,11 @@
+import { emitPtyRaw } from '../../src/components/XTermWebView'
 import { useApprovalStore } from '../../src/stores/approvalStore'
 import { useSessionStore } from '../../src/stores/sessionStore'
 import { routeEvent } from '../../src/services/eventRouter'
+
+jest.mock('../../src/components/XTermWebView', () => ({
+  emitPtyRaw: jest.fn(),
+}))
 
 jest.mock('expo-notifications', () => ({
   scheduleNotificationAsync: jest.fn(),
@@ -19,6 +24,8 @@ jest.mock('../../src/services/bridgeService', () => ({
     respondToApprovalAllowAll: jest.fn().mockResolvedValue(undefined),
   },
 }))
+
+const mockedEmitPtyRaw = emitPtyRaw as jest.MockedFunction<typeof emitPtyRaw>
 
 describe('eventRouter', () => {
   beforeEach(() => {
@@ -48,29 +55,25 @@ describe('eventRouter', () => {
     })
   })
 
-  it('routeEvent ToolOutputEvent(Bash, sessionId=s1) calls appendLine on session s1', () => {
-    useSessionStore.getState().upsertSession({
-      id: 's1',
-      agent: 'claude',
-      cwd: '/x',
-      folderName: 'x',
-      activity: 'running',
-    })
-    const appendLine = jest.spyOn(useSessionStore.getState(), 'appendLine')
-
+  it('routeEvent PtyRawEvent calls emitPtyRaw with sessionId and base64 payload', () => {
     routeEvent({
-      type: 'tool-output',
-      sessionId: 's1',
-      tool_name: 'Bash',
-      tool_input: { command: 'ls -la' },
-      tool_output: 'out1\nout2',
+      type: 'pty-raw',
+      sessionId: 's-pty',
+      b: 'aGVsbG8=',
+      off: 0,
     })
 
-    expect(appendLine).toHaveBeenCalled()
-    const calls = appendLine.mock.calls.filter((c) => c[0] === 's1')
-    expect(calls.length).toBeGreaterThan(0)
-    expect(calls.some((c) => c[1].type === 'command' && c[1].text.includes('ls -la'))).toBe(true)
-    expect(calls.some((c) => c[1].type === 'output')).toBe(true)
+    expect(mockedEmitPtyRaw).toHaveBeenCalledWith('s-pty', 'aGVsbG8=')
+  })
+
+  it('routeEvent PtyRawEvent without sessionId targets _global', () => {
+    routeEvent({
+      type: 'pty-raw',
+      b: 'eA==',
+      off: 0,
+    })
+
+    expect(mockedEmitPtyRaw).toHaveBeenCalledWith('_global', 'eA==')
   })
 
   it('routeEvent PermissionRequestEvent calls approvalStore.addApproval with permissionId', () => {
@@ -102,18 +105,5 @@ describe('eventRouter', () => {
     )
     const approval = addApproval.mock.calls[0][0]
     expect(approval.expiresAt - approval.receivedAt).toBe(9 * 60 * 1000)
-  })
-
-  it('routeEvent without sessionId routes lines to _global', () => {
-    const appendLine = jest.spyOn(useSessionStore.getState(), 'appendLine')
-
-    routeEvent({
-      type: 'tool-output',
-      tool_name: 'Bash',
-      tool_input: { command: 'pwd' },
-    })
-
-    expect(appendLine).toHaveBeenCalled()
-    expect(appendLine.mock.calls.every((c) => c[0] === '_global')).toBe(true)
   })
 })
