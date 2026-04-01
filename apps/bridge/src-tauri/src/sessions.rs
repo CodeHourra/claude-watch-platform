@@ -181,8 +181,7 @@ fn bind_pty_readers(
             match stdout.read(&mut buf).await {
                 Ok(0) => break,
                 Ok(n) => {
-                    let text = String::from_utf8_lossy(&buf[..n]).to_string();
-                    st.sse.push("pty-output", json!({ "text": text }), Some(session_id));
+                    crate::cw_pty::ingest(&st, session_id, &buf[..n]).await;
                 }
                 Err(_) => break,
             }
@@ -195,8 +194,7 @@ fn bind_pty_readers(
             match stderr.read(&mut buf).await {
                 Ok(0) => break,
                 Ok(n) => {
-                    let text = String::from_utf8_lossy(&buf[..n]).to_string();
-                    st.sse.push("pty-output", json!({ "text": text }), Some(session_id));
+                    crate::cw_pty::ingest(&st, session_id, &buf[..n]).await;
                 }
                 Err(_) => break,
             }
@@ -301,8 +299,7 @@ async fn session_wait_task(
         slot.cw = None;
         slot.cw_detached_at_ms = None;
     }
-    inner.cw_pty_transcript.remove(&session_id);
-    inner.cw_pty_sse_buf.remove(&session_id);
+    inner.pty_buffers.remove(&session_id);
     drop(inner);
 
     state.sse.push(
@@ -425,8 +422,7 @@ pub async fn kill_session(state: Arc<BridgeState>, session_id: Uuid) -> bool {
             slot.state = "ended".into();
             (slot.folder_name.clone(), slot.agent.clone())
         };
-        inner.cw_pty_transcript.remove(&session_id);
-        inner.cw_pty_sse_buf.remove(&session_id);
+        inner.pty_buffers.remove(&session_id);
         folder_agent
     };
     state.sse.push(

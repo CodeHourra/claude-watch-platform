@@ -43,5 +43,4 @@ arboard = "3"
 if-addrs = "0.13"
 nix = { version = "0.29", features = ["term", "signal", "process", "fs"] }
 reqwest = { version = "0.12", features = ["json", "stream"] }
-vt100 = "0.15"
-lazy_static = "1"
+base64 = "0.22"

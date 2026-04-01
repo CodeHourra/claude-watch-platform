@@ -1,137 +1,91 @@
-//! cw → Bridge PTY stream: vt100 screen buffer → clean text SSE.
+//! cw → Bridge PTY stream: raw ring buffer + base64 SSE.
 
+use crate::pairing;
+use crate::server::HttpState;
 use crate::state::BridgeState;
 use axum::extract::ConnectInfo;
-use axum::http::StatusCode;
+use axum::http::{header, HeaderMap, StatusCode};
 use axum::response::IntoResponse;
 use axum::{body::Body, extract::Path, extract::State};
+use base64::Engine;
 use futures_util::StreamExt;
 use serde_json::json;
-use std::collections::HashMap;
 use std::net::SocketAddr;
 use std::sync::Arc;
-use std::time::Duration;
-use tokio::sync::Mutex;
 use uuid::Uuid;
 
-use crate::server::HttpState;
-
 const MAX_FRAME: usize = 1 << 20;
-const TERM_COLS: u16 = 120;
-const TERM_ROWS: u16 = 40;
-
-struct ScreenState {
-    parser: vt100::Parser,
-    last_snapshot: Vec<String>,
-}
-
-impl ScreenState {
-    fn new() -> Self {
-        Self {
-            parser: vt100::Parser::new(TERM_ROWS, TERM_COLS, 0),
-            last_snapshot: Vec::new(),
-        }
-    }
-
-    fn feed(&mut self, data: &[u8]) {
-        self.parser.process(data);
-    }
-
-    fn snapshot_lines(&self) -> Vec<String> {
-        let screen = self.parser.screen();
-        let mut lines: Vec<String> = Vec::new();
-        for row in 0..screen.size().0 {
-            let line = screen.contents_between(row, 0, row, screen.size().1);
-            let trimmed = line.trim_end().to_string();
-            if !trimmed.is_empty() {
-                lines.push(trimmed);
-            }
-        }
-        while lines.last().map_or(false, |l| l.is_empty()) {
-            lines.pop();
-        }
-        lines
-    }
-
-    fn take_diff(&mut self) -> Option<Vec<String>> {
-        let current = self.snapshot_lines();
-        if current == self.last_snapshot {
-            return None;
-        }
-        self.last_snapshot = current.clone();
-        Some(current)
-    }
-
-    fn full_snapshot(&mut self) -> Vec<String> {
-        let current = self.snapshot_lines();
-        self.last_snapshot = current.clone();
-        current
-    }
-}
-
-lazy_static::lazy_static! {
-    static ref SCREENS: Mutex<HashMap<Uuid, ScreenState>> = Mutex::new(HashMap::new());
-}
 
 pub async fn ingest(bridge: &Arc<BridgeState>, session_id: Uuid, chunk: &[u8]) {
     if chunk.is_empty() {
         return;
     }
-
-    {
-        let mut screens = SCREENS.lock().await;
-        screens
-            .entry(session_id)
-            .or_insert_with(ScreenState::new)
-            .feed(chunk);
-    }
-
-    {
-        let frag = String::from_utf8_lossy(chunk);
+    let start_offset = {
         let mut inner = bridge.inner.write().await;
-        inner
-            .cw_pty_transcript
+        let ring = inner
+            .pty_buffers
             .entry(session_id)
-            .or_default()
-            .push_str(&frag);
-    }
+            .or_insert_with(crate::state::PtyRingBuffer::new);
+        let before = ring.total_written();
+        ring.write(chunk);
+        before
+    };
+    let b64 = base64::engine::general_purpose::STANDARD.encode(chunk);
+    bridge.sse.push(
+        "pty-raw",
+        json!({ "b": b64, "off": start_offset }),
+        Some(session_id),
+    );
 }
 
-/// Periodically render vt100 screen buffer → clean `pty-output` SSE with full screen text.
-pub async fn flush_loop(bridge: Arc<BridgeState>) {
-    let mut tick = tokio::time::interval(Duration::from_millis(200));
-    loop {
-        tick.tick().await;
+pub async fn get_buffer(
+    bridge: &Arc<BridgeState>,
+    session_id: Uuid,
+) -> Option<(Vec<u8>, u64)> {
+    let inner = bridge.inner.read().await;
+    inner.pty_buffers.get(&session_id).map(|r| r.snapshot())
+}
 
-        let diffs: Vec<(Uuid, Vec<String>)> = {
-            let mut screens = SCREENS.lock().await;
-            let mut out = Vec::new();
-            for (sid, state) in screens.iter_mut() {
-                if let Some(lines) = state.take_diff() {
-                    out.push((*sid, lines));
-                }
-            }
-            out
-        };
+fn bearer(headers: &HeaderMap) -> Option<&str> {
+    headers
+        .get(header::AUTHORIZATION)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|s| s.strip_prefix("Bearer "))
+}
 
-        for (sid, lines) in diffs {
-            if lines.is_empty() {
-                continue;
-            }
-            let text = lines.join("\n");
-            bridge
-                .sse
-                .push("pty-output", json!({ "text": text, "screen": true }), Some(sid));
+pub async fn handle_get_pty_buffer(
+    Path(session_id): Path<String>,
+    State(st): State<HttpState>,
+    headers: HeaderMap,
+) -> impl IntoResponse {
+    {
+        let inner = st.bridge.inner.read().await;
+        if !pairing::require_auth(&inner, bearer(&headers)) {
+            return (
+                StatusCode::UNAUTHORIZED,
+                axum::Json(json!({ "error": "Unauthorized" })),
+            )
+                .into_response();
         }
     }
-}
-
-/// Get full screen snapshot for SSE reconnect.
-pub async fn get_screen_snapshot(session_id: Uuid) -> Option<String> {
-    let mut screens = SCREENS.lock().await;
-    screens
-        .get_mut(&session_id)
-        .map(|s| s.full_snapshot().join("\n"))
+    let Ok(sid) = Uuid::parse_str(&session_id) else {
+        return (
+            StatusCode::BAD_REQUEST,
+            axum::Json(json!({ "error": "Invalid session ID" })),
+        )
+            .into_response();
+    };
+    match get_buffer(&st.bridge, sid).await {
+        Some((data, offset)) => {
+            let b64 = base64::engine::general_purpose::STANDARD.encode(&data);
+            (StatusCode::OK, axum::Json(json!({ "data": b64, "offset": offset }))).into_response()
+        }
+        None => (
+            StatusCode::NOT_FOUND,
+            axum::Json(json!({ "error": "No PTY buffer for session" })),
+        )
+            .into_response(),
+    }
 }
 
 pub async fn handle_cw_pty_stream(

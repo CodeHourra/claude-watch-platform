@@ -53,11 +53,6 @@ pub fn run() {
 
             let b = bridge.clone();
             tauri::async_runtime::spawn(async move {
-                cw_pty::flush_loop(b).await;
-            });
-
-            let b = bridge.clone();
-            tauri::async_runtime::spawn(async move {
                 let mut tick = tokio::time::interval(Duration::from_secs(10));
                 loop {
                     tick.tick().await;

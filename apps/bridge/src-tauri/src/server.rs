@@ -175,27 +175,7 @@ async fn handle_events(State(st): State<HttpState>, headers: HeaderMap) -> Respo
                 );
             }
         }
-        // Collect running session IDs for screen snapshot (outside inner borrow).
-        let running_sids: Vec<Uuid> = inner
-            .sessions
-            .iter()
-            .filter(|(_, s)| s.state == "running")
-            .map(|(id, _)| *id)
-            .collect();
         drop(inner);
-
-        for sid in running_sids {
-            if let Some(text) = cw_pty::get_screen_snapshot(sid).await {
-                if !text.is_empty() {
-                    st.bridge.sse.send_direct_to(
-                        &tx,
-                        "pty-sync",
-                        json!({ "text": text, "full": true, "screen": true }),
-                        Some(sid),
-                    );
-                }
-            }
-        }
     }
     st.bridge.sse.register_complete(tx, snapshot_id);
 
@@ -692,6 +672,10 @@ pub fn router(bridge: Arc<BridgeState>) -> axum::Router {
         .route(
             "/cw/pty/{session_id}",
             post(cw_pty::handle_cw_pty_stream).layer(DefaultBodyLimit::disable()),
+        )
+        .route(
+            "/session/{session_id}/pty-buffer",
+            get(cw_pty::handle_get_pty_buffer),
         )
         .layer(
             tower_http::cors::CorsLayer::new()

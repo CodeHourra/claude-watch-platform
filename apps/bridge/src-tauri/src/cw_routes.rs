@@ -121,8 +121,7 @@ pub async fn handle_cw_register(
             .collect();
         for oid in &hook_orphans {
             inner.sessions.remove(oid);
-            inner.cw_pty_transcript.remove(oid);
-            inner.cw_pty_sse_buf.remove(oid);
+            inner.pty_buffers.remove(oid);
         }
         let created_at = inner
             .sessions
@@ -291,8 +290,7 @@ pub async fn check_cw_heartbeat_timeouts(bridge: Arc<BridgeState>) {
             slot.state = "ended".into();
             slot.cw = None;
             slot.cw_detached_at_ms = None;
-            inner.cw_pty_transcript.remove(id);
-            inner.cw_pty_sse_buf.remove(id);
+            inner.pty_buffers.remove(id);
         }
     }
     drop(inner);

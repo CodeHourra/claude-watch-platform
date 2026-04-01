@@ -59,6 +59,53 @@ pub struct SessionSlot {
     pub cw_detached_at_ms: Option<i64>,
 }
 
+const PTY_RING_SIZE: usize = 256 * 1024;
+
+pub struct PtyRingBuffer {
+    buf: Vec<u8>,
+    write_pos: usize,
+    total_written: u64,
+    wrapped: bool,
+}
+
+impl PtyRingBuffer {
+    pub fn new() -> Self {
+        Self {
+            buf: vec![0u8; PTY_RING_SIZE],
+            write_pos: 0,
+            total_written: 0,
+            wrapped: false,
+        }
+    }
+
+    pub fn write(&mut self, data: &[u8]) {
+        for &byte in data {
+            self.buf[self.write_pos] = byte;
+            self.write_pos = (self.write_pos + 1) % PTY_RING_SIZE;
+        }
+        if self.total_written + data.len() as u64 >= PTY_RING_SIZE as u64 && !self.wrapped {
+            self.wrapped = true;
+        }
+        self.total_written += data.len() as u64;
+    }
+
+    pub fn total_written(&self) -> u64 {
+        self.total_written
+    }
+
+    /// Returns (chronologically ordered buffer contents, current total_written).
+    pub fn snapshot(&self) -> (Vec<u8>, u64) {
+        if !self.wrapped {
+            (self.buf[..self.write_pos].to_vec(), self.total_written)
+        } else {
+            let mut out = Vec::with_capacity(PTY_RING_SIZE);
+            out.extend_from_slice(&self.buf[self.write_pos..]);
+            out.extend_from_slice(&self.buf[..self.write_pos]);
+            (out, self.total_written)
+        }
+    }
+}
+
 pub struct BridgeInner {
     pub bridge_id: Uuid,
     pub session_token: Option<String>,
@@ -79,10 +126,8 @@ pub struct BridgeInner {
     pub pending_permission_tx: HashMap<String, tokio::sync::oneshot::Sender<serde_json::Value>>,
     pub pending_permission_bodies: HashMap<String, serde_json::Value>,
 
-    /// Full PTY transcript for cw sessions (SSE `pty-sync` on reconnect).
-    pub cw_pty_transcript: HashMap<Uuid, String>,
-    /// Pending bytes merged before `pty-output` SSE push.
-    pub cw_pty_sse_buf: HashMap<Uuid, String>,
+    /// Raw PTY ring buffers per session (256KB each).
+    pub pty_buffers: HashMap<Uuid, PtyRingBuffer>,
 }
 
 pub struct BridgeState {
@@ -109,8 +154,7 @@ impl BridgeState {
             sessions: HashMap::new(),
             pending_permission_tx: HashMap::new(),
             pending_permission_bodies: HashMap::new(),
-            cw_pty_transcript: HashMap::new(),
-            cw_pty_sse_buf: HashMap::new(),
+            pty_buffers: HashMap::new(),
         };
         let code = format!("{:06}", rand::thread_rng().gen_range(0..1_000_000));
         inner.pairing_code = Some(code);
