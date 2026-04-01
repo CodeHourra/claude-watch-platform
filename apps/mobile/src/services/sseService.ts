@@ -1,4 +1,5 @@
 import EventSource from 'react-native-sse'
+import { syncSessionsFromBridge } from '@/services/sessionSync'
 import type { BridgeEvent } from '../types/events'
 import { parseSseData } from '../types/events'
 
@@ -24,10 +25,16 @@ const SSE_EVENT_TYPES = [
   'session',
   'tool-output',
   'pty-output',
+  'pty-sync',
   'permission-request',
   'permission-cleared',
   'task-complete',
   'stop',
+  'chat-message',
+  'chat-thinking',
+  'chat-tool-call',
+  'chat-tool-result',
+  'chat-progress',
 ] as const
 
 export class SseService {
@@ -112,6 +119,7 @@ export class SseService {
       this.setState('connected')
       this.resetFailures()
       this.resetHeartbeat()
+      void syncSessionsFromBridge()
     })
 
     for (const type of SSE_EVENT_TYPES) {
@@ -247,6 +255,7 @@ export class SseService {
           if (parsed) this.config?.onEvent(parsed)
         }
       }
+      void syncSessionsFromBridge()
     } catch {
       // polling failure, continue silently
     }

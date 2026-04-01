@@ -1,5 +1,6 @@
 import React, { useEffect, useRef } from 'react'
 import { Animated, Platform, StyleSheet, Text, View } from 'react-native'
+import { stripTerminalEscapes } from '@/utils/terminalText'
 import type { TerminalLine as TLine } from '@/types/session'
 
 const MONO_FONT = Platform.select({ ios: 'Menlo', default: 'monospace' })
@@ -68,7 +69,11 @@ export const TerminalLineComponent = React.memo(function TerminalLineComponent({
   }
 
   const color = colorMap[line.type]
-  const displayText = line.type === 'command' ? formatCommandText(line.text) : line.text
+  const base =
+    line.type === 'output' || line.type === 'system' || line.type === 'error'
+      ? stripTerminalEscapes(line.text)
+      : line.text
+  const displayText = line.type === 'command' ? formatCommandText(base) : base
 
   return (
     <View style={styles.container}>

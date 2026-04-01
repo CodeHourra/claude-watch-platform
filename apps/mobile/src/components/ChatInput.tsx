@@ -8,6 +8,7 @@ import {
   View,
 } from 'react-native'
 import { bridgeService } from '@/services/bridgeService'
+import { useSessionStore } from '@/stores/sessionStore'
 
 interface ChatInputProps {
   sessionId: string
@@ -27,6 +28,13 @@ export function ChatInput({ sessionId, disabled }: ChatInputProps) {
 
     setSending(true)
     setText('')
+    useSessionStore.getState().appendChatMessage(sessionId, {
+      id: `user_${Date.now()}`,
+      type: 'user',
+      text: trimmed,
+      sessionId,
+      timestamp: Date.now(),
+    })
     try {
       await bridgeService.sendCommand(trimmed, sessionId)
     } catch {
@@ -43,7 +51,7 @@ export function ChatInput({ sessionId, disabled }: ChatInputProps) {
         style={[styles.input, disabled && styles.inputDisabled]}
         value={text}
         onChangeText={setText}
-        placeholder={disabled ? 'Session ended' : 'Message Claude…'}
+        placeholder={disabled ? 'Session ended' : 'Message Claude...'}
         placeholderTextColor="#52525b"
         multiline
         maxLength={8000}

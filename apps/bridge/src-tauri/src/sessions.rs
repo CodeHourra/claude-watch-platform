@@ -44,10 +44,11 @@ fn find_session_by_cwd(inner: &BridgeInner, cwd: Option<&str>) -> Option<Uuid> {
     None
 }
 
+/// Running session with an attached terminal: Bridge-managed PTY or `cw` registration.
 fn find_most_recent_active(inner: &BridgeInner) -> Option<Uuid> {
     let mut best: Option<(Uuid, i64)> = None;
     for (id, slot) in &inner.sessions {
-        if slot.state == "running" && slot.pty.is_some() {
+        if slot.state == "running" && (slot.pty.is_some() || slot.cw.is_some()) {
             match best {
                 None => best = Some((*id, slot.created_at)),
                 Some((_, t)) if slot.created_at > t => best = Some((*id, slot.created_at)),
@@ -91,7 +92,11 @@ pub fn resolve_hook_session(inner: &mut BridgeInner, body: &serde_json::Value, s
         return id;
     }
 
-    let agent = if source == "codex" { "codex" } else { "claude" };
+    let agent = match source {
+        "codex" => "codex",
+        "gemini" => "gemini",
+        _ => "claude",
+    };
     let resolved_cwd = cwd
         .map(PathBuf::from)
         .unwrap_or_else(|| dirs::home_dir().unwrap_or_else(|| PathBuf::from(".")));
@@ -109,9 +114,9 @@ pub fn resolve_hook_session(inner: &mut BridgeInner, body: &serde_json::Value, s
             created_at: chrono::Utc::now().timestamp_millis(),
             pty: None,
             cw: None,
+            cw_detached_at_ms: None,
         },
     );
-
     sse.push(
         "session",
         json!({
@@ -134,6 +139,8 @@ pub fn spawn_interactive_command(
 ) -> Option<Command> {
     let bin = if agent == "codex" {
         inner.codex_bin.clone()?
+    } else if agent == "gemini" {
+        inner.gemini_bin.clone()?
     } else {
         inner.claude_bin.clone()?
     };
@@ -240,6 +247,7 @@ pub async fn spawn_session(state: Arc<BridgeState>, agent: &str, cwd: PathBuf) -
                 created_at: chrono::Utc::now().timestamp_millis(),
                 pty: Some(bundle.clone()),
                 cw: None,
+                cw_detached_at_ms: None,
             },
         );
     }
@@ -287,8 +295,14 @@ async fn session_wait_task(
     if let Some(slot) = inner.sessions.get_mut(&session_id) {
         slot.state = "ended".into();
         slot.pty = None;
+        if let Some(ref cw) = slot.cw {
+            let _ = std::fs::remove_file(&cw.socket_path);
+        }
+        slot.cw = None;
+        slot.cw_detached_at_ms = None;
     }
-    crate::codex_monitor::clear_synthetic_for_session(&mut inner, &state.sse, &session_id, "pty-closed");
+    inner.cw_pty_transcript.remove(&session_id);
+    inner.cw_pty_sse_buf.remove(&session_id);
     drop(inner);
 
     state.sse.push(
@@ -304,8 +318,11 @@ async fn session_wait_task(
     );
 }
 
-/// Attach PTY if missing, without holding `inner` lock across await (avoids deadlock).
-pub async fn ensure_session_pty(state: Arc<BridgeState>, id: Uuid) -> bool {
+/// Attach a bridge-owned PTY to an existing session slot when `pty` is missing (e.g. hook-only
+/// placeholders). Not used while cw-backed sessions intentionally keep `pty: None` and use the
+/// `cw` Unix socket instead.
+#[allow(dead_code)]
+pub(crate) async fn ensure_session_pty(state: Arc<BridgeState>, id: Uuid) -> bool {
     let need = {
         let inner = state.inner.read().await;
         match inner.sessions.get(&id) {
@@ -327,6 +344,8 @@ pub async fn ensure_session_pty(state: Arc<BridgeState>, id: Uuid) -> bool {
                 slot.id.to_string(),
                 "--no-alt-screen".into(),
             ]
+        } else if slot.agent == "gemini" {
+            vec![]
         } else {
             vec![]
         };
@@ -390,15 +409,25 @@ pub async fn ensure_session_pty(state: Arc<BridgeState>, id: Uuid) -> bool {
 pub async fn kill_session(state: Arc<BridgeState>, session_id: Uuid) -> bool {
     let (folder, agent) = {
         let mut inner = state.inner.write().await;
-        let Some(slot) = inner.sessions.get_mut(&session_id) else {
-            return false;
+        let folder_agent = {
+            let Some(slot) = inner.sessions.get_mut(&session_id) else {
+                return false;
+            };
+            if let Some(pty) = slot.pty.take() {
+                let mut g = pty.lock().await;
+                let _ = g.child.kill().await;
+            }
+            if let Some(ref cw) = slot.cw {
+                let _ = std::fs::remove_file(&cw.socket_path);
+            }
+            slot.cw = None;
+            slot.cw_detached_at_ms = None;
+            slot.state = "ended".into();
+            (slot.folder_name.clone(), slot.agent.clone())
         };
-        if let Some(pty) = slot.pty.take() {
-            let mut g = pty.lock().await;
-            let _ = g.child.kill().await;
-        }
-        slot.state = "ended".into();
-        (slot.folder_name.clone(), slot.agent.clone())
+        inner.cw_pty_transcript.remove(&session_id);
+        inner.cw_pty_sse_buf.remove(&session_id);
+        folder_agent
     };
     state.sse.push(
         "session",

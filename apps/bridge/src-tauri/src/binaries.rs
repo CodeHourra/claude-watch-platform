@@ -17,6 +17,21 @@ pub fn find_claude() -> Option<PathBuf> {
     which::which("claude").ok()
 }
 
+pub fn find_gemini() -> Option<PathBuf> {
+    let home = dirs::home_dir()?;
+    let candidates = [
+        home.join(".local/bin/gemini"),
+        PathBuf::from("/usr/local/bin/gemini"),
+        PathBuf::from("/opt/homebrew/bin/gemini"),
+    ];
+    for c in candidates {
+        if c.is_file() {
+            return Some(c);
+        }
+    }
+    which::which("gemini").ok()
+}
+
 pub fn find_codex() -> Option<PathBuf> {
     let home = dirs::home_dir()?;
     let candidates = [

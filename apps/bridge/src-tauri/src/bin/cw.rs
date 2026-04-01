@@ -1,5 +1,6 @@
 //! cw — transparent PTY proxy for Claude/Codex with Bridge remote input.
 
+use nix::errno::Errno;
 use nix::libc;
 use nix::pty::{openpty, OpenptyResult, Winsize};
 use nix::sys::signal::{self, SigHandler, Signal};
@@ -8,10 +9,40 @@ use nix::sys::wait::{waitpid, WaitPidFlag, WaitStatus};
 use nix::unistd::{close, dup2, execvp, fork, read, setsid, write, ForkResult, Pid};
 use std::env;
 use std::ffi::CString;
+use std::io::Write;
 use std::os::fd::{AsRawFd, BorrowedFd, RawFd};
 use std::path::PathBuf;
 use std::process;
 use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
+use std::sync::Mutex;
+use futures_util::StreamExt;
+use tokio::sync::mpsc;
+
+static LOG_FILE: once_cell::sync::Lazy<Mutex<Option<std::fs::File>>> =
+    once_cell::sync::Lazy::new(|| Mutex::new(None));
+
+macro_rules! cw_log {
+    ($($arg:tt)*) => {
+        if let Ok(mut guard) = LOG_FILE.lock() {
+            if let Some(ref mut f) = *guard {
+                let _ = writeln!(f, "{}", format_args!($($arg)*));
+            }
+        }
+    };
+}
+
+fn init_log_file(session_id: &uuid::Uuid) {
+    let dir = dirs::home_dir()
+        .unwrap_or_else(|| PathBuf::from("/tmp"))
+        .join(".cw/logs");
+    let _ = std::fs::create_dir_all(&dir);
+    let path = dir.join(format!("{}.log", session_id));
+    if let Ok(f) = std::fs::OpenOptions::new().create(true).append(true).open(&path) {
+        if let Ok(mut guard) = LOG_FILE.lock() {
+            *guard = Some(f);
+        }
+    }
+}
 
 static SIGWINCH_RECEIVED: AtomicBool = AtomicBool::new(false);
 static CHILD_PID: AtomicI32 = AtomicI32::new(-1);
@@ -79,14 +110,14 @@ fn main() {
     }
 
     if agent_args.is_empty() {
-        eprintln!("Usage: cw [--bridge HOST:PORT] <claude|codex> [args...]");
+        eprintln!("Usage: cw [--bridge HOST:PORT] <claude|codex|gemini> [args...]");
         process::exit(1);
     }
 
     let agent = agent_args[0].clone();
-    if agent != "claude" && agent != "codex" {
+    if agent != "claude" && agent != "codex" && agent != "gemini" {
         eprintln!(
-            "cw: unsupported agent '{}'. Use 'claude' or 'codex'.",
+            "cw: unsupported agent '{}'. Use 'claude', 'codex', or 'gemini'.",
             agent
         );
         process::exit(1);
@@ -96,14 +127,15 @@ fn main() {
     let session_id = uuid::Uuid::new_v4();
     let cwd = env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
 
-    eprintln!(
+    init_log_file(&session_id);
+    cw_log!(
         "[cw] session={} agent={} cwd={}",
         session_id,
         agent,
         cwd.display()
     );
     if let Some(ref addr) = bridge_addr {
-        eprintln!("[cw] bridge={}", addr);
+        cw_log!("[cw] bridge={}", addr);
     }
 
     let stdin_fd = unsafe { borrow_fd(libc::STDIN_FILENO) };
@@ -172,6 +204,65 @@ fn main() {
     }
 }
 
+fn set_fd_nonblocking(fd: RawFd) {
+    unsafe {
+        let flags = libc::fcntl(fd, libc::F_GETFL);
+        if flags >= 0 {
+            libc::fcntl(fd, libc::F_SETFL, flags | libc::O_NONBLOCK);
+        }
+    }
+}
+
+/// Write as much of `pending` to stdout as possible without blocking; leaves the
+/// rest on `EAGAIN` so the relay loop can keep draining stdin → PTY.
+fn flush_stdout_nonblock(stdout_fd: RawFd, pending: &mut Vec<u8>) {
+    if pending.is_empty() {
+        return;
+    }
+    let out = unsafe { borrow_fd(stdout_fd) };
+    let mut offset = 0usize;
+    while offset < pending.len() {
+        match write(out, &pending[offset..]) {
+            Ok(0) => break,
+            Ok(w) => offset += w,
+            Err(Errno::EINTR) => continue,
+            Err(Errno::EAGAIN) => break,
+            Err(_) => {
+                pending.clear();
+                return;
+            }
+        }
+    }
+    if offset > 0 {
+        pending.drain(..offset);
+    }
+}
+
+async fn drain_stdout_pending(
+    stdout_async: &tokio::io::unix::AsyncFd<RawFd>,
+    stdout_fd: RawFd,
+    pending: &mut Vec<u8>,
+    budget: std::time::Duration,
+) {
+    let deadline = tokio::time::Instant::now() + budget;
+    while !pending.is_empty() && tokio::time::Instant::now() < deadline {
+        match tokio::time::timeout(
+            std::time::Duration::from_millis(50),
+            stdout_async.writable(),
+        )
+        .await
+        {
+            Ok(Ok(mut guard)) => {
+                flush_stdout_nonblock(stdout_fd, pending);
+                if !pending.is_empty() {
+                    guard.clear_ready();
+                }
+            }
+            _ => break,
+        }
+    }
+}
+
 fn run_relay(
     master_fd: RawFd,
     session_id: &uuid::Uuid,
@@ -187,28 +278,45 @@ fn run_relay(
         .expect("cw: failed to create tokio runtime");
 
     rt.block_on(async {
+        set_fd_nonblocking(master_fd);
         let master_fd_async =
             tokio::io::unix::AsyncFd::new(master_fd).expect("cw: AsyncFd failed");
 
-        let socket_listener = {
+        let mut socket_listener = {
             let _ = std::fs::remove_file(&socket_path);
             tokio::net::UnixListener::bind(&socket_path).expect("cw: failed to bind unix socket")
         };
+        let mut socket_check_tick = tokio::time::interval(std::time::Duration::from_secs(5));
 
+        let (tap_tx, tap_rx) = mpsc::unbounded_channel::<Vec<u8>>();
+        let tap_fwd = tap_tx.clone();
         let bridge_state =
-            BridgeConnection::start(bridge_addr, session_id, agent, cwd, &socket_path).await;
+            BridgeConnection::start(bridge_addr, session_id, agent, cwd, &socket_path, tap_rx)
+                .await;
 
         let stdin_raw = libc::STDIN_FILENO;
+        set_fd_nonblocking(stdin_raw);
         let stdin_async =
             tokio::io::unix::AsyncFd::new(stdin_raw).expect("cw: AsyncFd stdin failed");
 
         let stdout_fd = libc::STDOUT_FILENO;
-        let mut buf_master = [0u8; 8192];
+        set_fd_nonblocking(stdout_fd);
+        let stdout_async =
+            tokio::io::unix::AsyncFd::new(stdout_fd).expect("cw: AsyncFd stdout failed");
+        let mut stdout_pending: Vec<u8> = Vec::new();
+        let mut buf_master = [0u8; 32768];
         let mut buf_stdin = [0u8; 4096];
 
         loop {
             if CHILD_EXITED.load(Ordering::SeqCst) {
-                drain_master(&master_fd_async, stdout_fd, &mut buf_master).await;
+                drain_master(
+                    &master_fd_async,
+                    &stdout_async,
+                    stdout_fd,
+                    &mut stdout_pending,
+                    &mut buf_master,
+                )
+                .await;
                 break;
             }
 
@@ -218,32 +326,84 @@ fn run_relay(
             }
 
             tokio::select! {
+                biased;
+                ready = stdout_async.writable(), if !stdout_pending.is_empty() => {
+                    if let Ok(mut guard) = ready {
+                        flush_stdout_nonblock(stdout_fd, &mut stdout_pending);
+                        if !stdout_pending.is_empty() {
+                            guard.clear_ready();
+                        }
+                    }
+                }
                 ready = master_fd_async.readable() => {
                     if let Ok(mut guard) = ready {
-                        match read(master_fd, &mut buf_master) {
-                            Ok(0) => break,
-                            Ok(n) => {
-                                let out = unsafe { borrow_fd(stdout_fd) };
-                                let _ = write(out, &buf_master[..n]);
+                        let mut eof = false;
+                        loop {
+                            match read(master_fd, &mut buf_master) {
+                                Ok(0) => {
+                                    eof = true;
+                                    break;
+                                }
+                                Ok(n) => {
+                                    let _ = tap_fwd.send(buf_master[..n].to_vec());
+                                    stdout_pending.extend_from_slice(&buf_master[..n]);
+                                    flush_stdout_nonblock(stdout_fd, &mut stdout_pending);
+                                }
+                                Err(Errno::EAGAIN) => break,
+                                Err(Errno::EIO) => break,
+                                Err(_) => {
+                                    eof = true;
+                                    break;
+                                }
                             }
-                            Err(nix::errno::Errno::EAGAIN | nix::errno::Errno::EIO) => {}
-                            Err(_) => break,
                         }
                         guard.clear_ready();
+                        if eof {
+                            break;
+                        }
                     }
                 }
                 ready = stdin_async.readable() => {
                     if let Ok(mut guard) = ready {
-                        match read(stdin_raw, &mut buf_stdin) {
-                            Ok(0) => break,
-                            Ok(n) => {
-                                let mfd = unsafe { borrow_fd(master_fd) };
-                                let _ = write(mfd, &buf_stdin[..n]);
+                        let mut eof = false;
+                        loop {
+                            match read(stdin_raw, &mut buf_stdin) {
+                                Ok(0) => {
+                                    eof = true;
+                                    break;
+                                }
+                                Ok(n) => {
+                                    let mfd = unsafe { borrow_fd(master_fd) };
+                                    let mut off = 0;
+                                    while off < n {
+                                        match write(mfd, &buf_stdin[off..n]) {
+                                            Ok(w) => off += w,
+                                            Err(Errno::EINTR) => continue,
+                                            Err(Errno::EAGAIN) => {
+                                                tokio::task::yield_now().await;
+                                            }
+                                            Err(_) => {
+                                                eof = true;
+                                                break;
+                                            }
+                                        }
+                                    }
+                                    if eof {
+                                        break;
+                                    }
+                                }
+                                Err(Errno::EAGAIN) => break,
+                                Err(Errno::EIO) => break,
+                                Err(_) => {
+                                    eof = true;
+                                    break;
+                                }
                             }
-                            Err(nix::errno::Errno::EAGAIN) => {}
-                            Err(_) => break,
                         }
                         guard.clear_ready();
+                        if eof {
+                            break;
+                        }
                     }
                 }
                 result = socket_listener.accept() => {
@@ -254,8 +414,33 @@ fn run_relay(
                         });
                     }
                 }
+                _ = socket_check_tick.tick() => {
+                    if !std::path::Path::new(&socket_path).exists() {
+                        cw_log!("[cw] socket file vanished, rebinding {}", socket_path);
+                        drop(socket_listener);
+                        let _ = std::fs::remove_file(&socket_path);
+                        socket_listener = match tokio::net::UnixListener::bind(&socket_path) {
+                            Ok(l) => {
+                                cw_log!("[cw] socket rebound OK");
+                                l
+                            }
+                            Err(e) => {
+                                cw_log!("[cw] socket rebind failed: {}", e);
+                                break;
+                            }
+                        };
+                    }
+                }
             }
         }
+
+        drain_stdout_pending(
+            &stdout_async,
+            stdout_fd,
+            &mut stdout_pending,
+            std::time::Duration::from_secs(2),
+        )
+        .await;
 
         bridge_state.shutdown().await;
         let _ = std::fs::remove_file(&socket_path);
@@ -280,31 +465,72 @@ fn run_relay(
 
 async fn drain_master(
     master_fd_async: &tokio::io::unix::AsyncFd<RawFd>,
+    stdout_async: &tokio::io::unix::AsyncFd<RawFd>,
     stdout_fd: RawFd,
+    pending: &mut Vec<u8>,
     buf: &mut [u8],
 ) {
+    let fd = *master_fd_async.get_ref();
     for _ in 0..100 {
-        match tokio::time::timeout(
-            std::time::Duration::from_millis(50),
-            master_fd_async.readable(),
-        )
-        .await
-        {
-            Ok(Ok(mut guard)) => {
-                let fd = *master_fd_async.get_ref();
-                match read(fd, buf) {
-                    Ok(0) => break,
-                    Ok(n) => {
-                        let out = unsafe { borrow_fd(stdout_fd) };
-                        let _ = write(out, &buf[..n]);
+        tokio::select! {
+            biased;
+            w = stdout_async.writable(), if !pending.is_empty() => {
+                if let Ok(mut guard) = w {
+                    flush_stdout_nonblock(stdout_fd, pending);
+                    if !pending.is_empty() {
+                        guard.clear_ready();
                     }
-                    Err(_) => break,
                 }
-                guard.clear_ready();
             }
-            _ => break,
+            r = tokio::time::timeout(
+                std::time::Duration::from_millis(50),
+                master_fd_async.readable(),
+            ) => {
+                match r {
+                    Ok(Ok(mut guard)) => {
+                        let mut saw_eof = false;
+                        loop {
+                            match read(fd, buf) {
+                                Ok(0) => {
+                                    saw_eof = true;
+                                    break;
+                                }
+                                Ok(n) => {
+                                    pending.extend_from_slice(&buf[..n]);
+                                    flush_stdout_nonblock(stdout_fd, pending);
+                                }
+                                Err(Errno::EAGAIN) => break,
+                                Err(Errno::EIO) => break,
+                                Err(_) => {
+                                    saw_eof = true;
+                                    break;
+                                }
+                            }
+                        }
+                        guard.clear_ready();
+                        if saw_eof {
+                            drain_stdout_pending(
+                                stdout_async,
+                                stdout_fd,
+                                pending,
+                                std::time::Duration::from_secs(2),
+                            )
+                            .await;
+                            return;
+                        }
+                    }
+                    _ => break,
+                }
+            }
         }
     }
+    drain_stdout_pending(
+        stdout_async,
+        stdout_fd,
+        pending,
+        std::time::Duration::from_secs(2),
+    )
+    .await;
 }
 
 async fn handle_socket_client(stream: tokio::net::UnixStream, master_fd: RawFd) {
@@ -365,6 +591,15 @@ struct BridgeConnection {
     shutdown_tx: Option<tokio::sync::watch::Sender<bool>>,
 }
 
+fn frame_pty_chunk(
+    chunk: Vec<u8>,
+) -> Result<bytes::Bytes, std::convert::Infallible> {
+    let mut v = Vec::with_capacity(4 + chunk.len());
+    v.extend_from_slice(&(chunk.len() as u32).to_be_bytes());
+    v.extend_from_slice(&chunk);
+    Ok(bytes::Bytes::from(v))
+}
+
 impl BridgeConnection {
     async fn start(
         bridge_addr: Option<&str>,
@@ -372,6 +607,7 @@ impl BridgeConnection {
         agent: &str,
         cwd: &PathBuf,
         socket_path: &str,
+        tap_rx: mpsc::UnboundedReceiver<Vec<u8>>,
     ) -> Self {
         let (shutdown_tx, shutdown_rx) = tokio::sync::watch::channel(false);
 
@@ -381,7 +617,15 @@ impl BridgeConnection {
             let agent = agent.to_string();
             let cwd_str = cwd.display().to_string();
             let sock = socket_path.to_string();
-            tokio::spawn(bridge_loop(addr, sid, agent, cwd_str, sock, shutdown_rx));
+            tokio::spawn(bridge_loop(
+                addr,
+                sid,
+                agent,
+                cwd_str,
+                sock,
+                shutdown_rx,
+                tap_rx,
+            ));
         } else {
             let sid = session_id.to_string();
             let agent = agent.to_string();
@@ -393,6 +637,7 @@ impl BridgeConnection {
                 cwd_str,
                 sock,
                 shutdown_rx,
+                tap_rx,
             ));
         }
 
@@ -433,49 +678,90 @@ async fn bridge_discover_loop(
     cwd: String,
     socket_path: String,
     mut shutdown_rx: tokio::sync::watch::Receiver<bool>,
+    mut tap_rx: mpsc::UnboundedReceiver<Vec<u8>>,
 ) {
-    let mut registered_addr: Option<String> = None;
-
-    loop {
+    'outer: loop {
         if *shutdown_rx.borrow() {
-            if let Some(ref addr) = registered_addr {
-                let _ = bridge_unregister(addr, &session_id).await;
-            }
             return;
         }
 
-        if registered_addr.is_none() {
-            if let Some(addr) = discover_bridge().await {
-                match bridge_register(&addr, &session_id, &agent, &cwd, &socket_path).await {
-                    Ok(_) => {
-                        eprintln!("[cw] registered with bridge at {}", addr);
-                        registered_addr = Some(addr);
+        let addr = loop {
+            tokio::select! {
+                _ = tokio::time::sleep(std::time::Duration::from_secs(3)) => {}
+                _ = shutdown_rx.changed() => {
+                    if *shutdown_rx.borrow() {
+                        return;
                     }
-                    Err(e) => {
-                        eprintln!("[cw] register failed: {}", e);
-                    }
+                    continue;
                 }
             }
-        } else if let Some(ref addr) = registered_addr {
-            if bridge_heartbeat(addr, &session_id).await.is_err() {
-                eprintln!("[cw] heartbeat failed, will re-discover");
-                registered_addr = None;
+            if let Some(a) = discover_bridge().await {
+                break a;
+            }
+        };
+
+        if *shutdown_rx.borrow() {
+            return;
+        }
+
+        match bridge_register(&addr, &session_id, &agent, &cwd, &socket_path).await {
+            Ok(_) => cw_log!("[cw] registered with bridge at {}", addr),
+            Err(e) => {
+                cw_log!("[cw] register failed: {}", e);
+                continue 'outer;
             }
         }
 
-        tokio::select! {
-            _ = tokio::time::sleep(std::time::Duration::from_secs(
-                if registered_addr.is_some() { 10 } else { 3 }
-            )) => {}
-            _ = shutdown_rx.changed() => {
-                if *shutdown_rx.borrow() {
-                    if let Some(ref addr) = registered_addr {
-                        let _ = bridge_unregister(addr, &session_id).await;
+        let (body_tx, body_rx) = mpsc::channel::<Vec<u8>>(64);
+        let stream = tokio_stream::wrappers::ReceiverStream::new(body_rx).map(frame_pty_chunk);
+        let pty_url = format!("http://{}/cw/pty/{}", addr, session_id);
+        let uploader = tokio::spawn(async move {
+            let _ = http_client()
+                .post(&pty_url)
+                .header("Content-Type", "application/octet-stream")
+                .body(reqwest::Body::wrap_stream(stream))
+                .send()
+                .await;
+        });
+
+        let mut hb = tokio::time::interval(std::time::Duration::from_secs(10));
+        loop {
+            tokio::select! {
+                _ = shutdown_rx.changed() => {
+                    if *shutdown_rx.borrow() {
+                        let _ = bridge_unregister(&addr, &session_id).await;
+                        drop(body_tx);
+                        let _ = uploader.await;
+                        return;
                     }
-                    return;
+                }
+                _ = hb.tick() => {
+                    if bridge_heartbeat(&addr, &session_id).await.is_err() {
+                        cw_log!("[cw] heartbeat failed, will re-discover");
+                        break;
+                    }
+                }
+                v = tap_rx.recv() => {
+                    match v {
+                        Some(chunk) => {
+                            if body_tx.send(chunk).await.is_err() {
+                                break;
+                            }
+                        }
+                        None => {
+                            let _ = bridge_unregister(&addr, &session_id).await;
+                            drop(body_tx);
+                            let _ = uploader.await;
+                            return;
+                        }
+                    }
                 }
             }
         }
+        let _ = bridge_unregister(&addr, &session_id).await;
+        drop(body_tx);
+        let _ = uploader.await;
+        continue 'outer;
     }
 }
 
@@ -486,28 +772,62 @@ async fn bridge_loop(
     cwd: String,
     socket_path: String,
     mut shutdown_rx: tokio::sync::watch::Receiver<bool>,
+    mut tap_rx: mpsc::UnboundedReceiver<Vec<u8>>,
 ) {
     match bridge_register(&addr, &session_id, &agent, &cwd, &socket_path).await {
-        Ok(_) => eprintln!("[cw] registered with bridge at {}", addr),
-        Err(e) => eprintln!("[cw] register failed: {}", e),
+        Ok(_) => cw_log!("[cw] registered with bridge at {}", addr),
+        Err(e) => cw_log!("[cw] register failed: {}", e),
     }
 
+    let (body_tx, body_rx) = mpsc::channel::<Vec<u8>>(64);
+    let stream = tokio_stream::wrappers::ReceiverStream::new(body_rx).map(frame_pty_chunk);
+    let pty_url = format!("http://{}/cw/pty/{}", addr, session_id);
+    let uploader = tokio::spawn(async move {
+        let _ = http_client()
+            .post(&pty_url)
+            .header("Content-Type", "application/octet-stream")
+            .body(reqwest::Body::wrap_stream(stream))
+            .send()
+            .await;
+    });
+
+    let mut hb = tokio::time::interval(std::time::Duration::from_secs(10));
     loop {
         tokio::select! {
-            _ = tokio::time::sleep(std::time::Duration::from_secs(10)) => {
-                if let Err(e) = bridge_heartbeat(&addr, &session_id).await {
-                    eprintln!("[cw] heartbeat failed: {}, retrying register", e);
-                    let _ = bridge_register(&addr, &session_id, &agent, &cwd, &socket_path).await;
-                }
-            }
             _ = shutdown_rx.changed() => {
                 if *shutdown_rx.borrow() {
                     let _ = bridge_unregister(&addr, &session_id).await;
+                    drop(body_tx);
+                    let _ = uploader.await;
                     return;
+                }
+            }
+            _ = hb.tick() => {
+                if let Err(e) = bridge_heartbeat(&addr, &session_id).await {
+                    cw_log!("[cw] heartbeat failed: {}, retrying register", e);
+                    let _ = bridge_register(&addr, &session_id, &agent, &cwd, &socket_path).await;
+                }
+            }
+            v = tap_rx.recv() => {
+                match v {
+                    Some(chunk) => {
+                        if body_tx.send(chunk).await.is_err() {
+                            break;
+                        }
+                    }
+                    None => {
+                        let _ = bridge_unregister(&addr, &session_id).await;
+                        drop(body_tx);
+                        let _ = uploader.await;
+                        return;
+                    }
                 }
             }
         }
     }
+    let _ = bridge_unregister(&addr, &session_id).await;
+    drop(body_tx);
+    let _ = uploader.await;
 }
 
 fn http_client() -> reqwest::Client {

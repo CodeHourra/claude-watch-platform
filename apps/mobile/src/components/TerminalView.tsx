@@ -5,13 +5,15 @@ import { useSessionStore } from '@/stores/sessionStore'
 import { TerminalLineComponent } from '@/components/TerminalLine'
 import type { TerminalLine } from '@/types/session'
 
+const EMPTY_LINES: TerminalLine[] = []
+
 interface Props {
   sessionId: string
 }
 
 export function TerminalView({ sessionId }: Props) {
   const lines = useSessionStore(
-    useCallback((s) => s.sessions.get(sessionId)?.lines ?? [], [sessionId]),
+    useCallback((s) => s.sessions.get(sessionId)?.lines ?? EMPTY_LINES, [sessionId]),
   )
   const listRef = useRef<FlashList<TerminalLine>>(null)
 

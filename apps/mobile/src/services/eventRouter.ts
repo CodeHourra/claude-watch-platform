@@ -1,3 +1,5 @@
+import { syncSessionsFromBridge } from '@/services/sessionSync'
+import { ptyTextToLines, stripTerminalEscapes } from '@/utils/terminalText'
 import { useApprovalStore } from '@/stores/approvalStore'
 import { useSessionStore } from '@/stores/sessionStore'
 import type { ChatMessage } from '@/types/chat'
@@ -35,12 +37,6 @@ function nowLine(
 
 function codexPrefix(source?: string): string {
   return source === 'codex' ? '[codex] ' : ''
-}
-
-const ANSI_RE = /\u001b\[[\d;]*[A-Za-z]|\u001b\][^\u0007]*\u0007|\u001b./g
-
-function stripAnsi(text: string): string {
-  return text.replace(ANSI_RE, '')
 }
 
 function strField(obj: Record<string, unknown>, ...keys: string[]): string {
@@ -167,8 +163,16 @@ export function routeEvent(event: BridgeEvent): void {
           activity: 'running',
         })
       } else if (event.state === 'ended') {
-        session.setActivity(id, 'ended')
-        session.appendLine(id, nowLine(id, 'Session ended', 'system'))
+        // Reconcile with Bridge: ignore stale SSE (e.g. cw-socket blip) if /status still running.
+        void syncSessionsFromBridge().then(() => {
+          const st = useSessionStore.getState()
+          const s = st.sessions.get(id)
+          if (!s || s.activity !== 'ended') return
+          const lines = s.lines
+          const last = lines[lines.length - 1]
+          if (last?.text === 'Session ended') return
+          st.appendLine(id, nowLine(id, 'Session ended', 'system'))
+        })
       }
       break
     }
@@ -181,9 +185,32 @@ export function routeEvent(event: BridgeEvent): void {
     }
     case 'pty-output': {
       const sid = targetSession(event.sessionId)
-      const text = stripAnsi(event.text)
-      if (text.length > 0) {
-        session.appendLine(sid, nowLine(sid, text, 'output'))
+      const raw = event.text
+      const isScreen = (event as Record<string, unknown>).screen === true
+      if (isScreen) {
+        session.clearLines(sid)
+        for (const line of raw.split('\n')) {
+          if (line.length > 0) {
+            session.appendLine(sid, nowLine(sid, line, 'output'))
+          }
+        }
+      } else {
+        const cleaned = stripTerminalEscapes(raw)
+        for (const line of ptyTextToLines(cleaned)) {
+          session.appendLine(sid, nowLine(sid, line, 'output'))
+        }
+      }
+      break
+    }
+    case 'pty-sync': {
+      const sid = targetSession(event.sessionId)
+      const isScreen = (event as Record<string, unknown>).screen === true
+      session.clearLines(sid)
+      const text = isScreen ? event.text : stripTerminalEscapes(event.text)
+      for (const line of isScreen ? text.split('\n') : ptyTextToLines(text)) {
+        if (line.length > 0) {
+          session.appendLine(sid, nowLine(sid, line, 'output'))
+        }
       }
       break
     }

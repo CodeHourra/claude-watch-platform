@@ -4,6 +4,8 @@ import { useSessionStore } from '@/stores/sessionStore'
 import { ChatMessageCard } from './ChatMessageCard'
 import type { ChatMessage } from '@/types/chat'
 
+const EMPTY_MESSAGES: ChatMessage[] = []
+
 interface ChatMessageListProps {
   sessionId: string
 }
@@ -11,7 +13,7 @@ interface ChatMessageListProps {
 export function ChatMessageList({ sessionId }: ChatMessageListProps) {
   const messages = useSessionStore(
     useCallback(
-      (s) => s.chatMessages.get(sessionId) ?? [],
+      (s) => s.chatMessages.get(sessionId) ?? EMPTY_MESSAGES,
       [sessionId],
     ),
   )

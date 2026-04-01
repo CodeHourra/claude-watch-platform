@@ -1,4 +1,5 @@
 import { View, Text, Pressable, StyleSheet } from 'react-native'
+import { stripTerminalEscapes } from '@/utils/terminalText'
 import type { Session, AgentType } from '@/types/session'
 
 interface Props {
@@ -64,7 +65,7 @@ export function SessionCard({ session, onPress }: Props) {
       {lastLine && (
         <View style={styles.previewContainer}>
           <Text style={styles.previewText} numberOfLines={1}>
-            {lastLine.text}
+            {stripTerminalEscapes(lastLine.text)}
           </Text>
         </View>
       )}

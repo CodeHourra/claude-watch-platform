@@ -1,6 +1,6 @@
 //! axum HTTP server (Node `server.js` protocol).
 
-use crate::codex_monitor;
+use crate::cw_pty;
 use crate::cw_routes;
 use crate::cw_socket;
 use crate::pairing::{self, PairingError};
@@ -12,6 +12,7 @@ use crate::state::{
     BridgeInner, BridgeState, PERMISSION_TIMEOUT_MS, PORT_RANGE_START, PORT_RANGE_END,
 };
 use axum::body::Body;
+use axum::extract::DefaultBodyLimit;
 use axum::extract::State;
 use axum::http::{header, HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
@@ -24,7 +25,6 @@ use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::io::AsyncWriteExt;
-use tokio::process::Command;
 use tokio::sync::oneshot;
 use tokio_stream::wrappers::UnboundedReceiverStream;
 use uuid::Uuid;
@@ -110,6 +110,9 @@ fn available_agents(inner: &BridgeInner) -> Vec<String> {
     if inner.codex_bin.is_some() {
         v.push("codex".into());
     }
+    if inner.gemini_bin.is_some() {
+        v.push("gemini".into());
+    }
     v
 }
 
@@ -126,7 +129,7 @@ async fn handle_status(State(st): State<HttpState>) -> impl IntoResponse {
         "availableAgents": available_agents(&inner),
         "sessions": get_sessions_snapshot(&inner),
         "sseClients": st.bridge.sse.client_count(),
-        "pendingPermissions": inner.pending_permission_tx.len() + inner.codex_synthetic_permissions.len(),
+        "pendingPermissions": inner.pending_permission_tx.len(),
         "eventBufferSize": st.bridge.sse.buffer_len(),
         "hasPty": find_most_recent_active_id(&inner).is_some(),
         "activeAgent": active_agent,
@@ -172,13 +175,26 @@ async fn handle_events(State(st): State<HttpState>, headers: HeaderMap) -> Respo
                 );
             }
         }
-        for (perm_id, synth) in &inner.codex_synthetic_permissions {
-            let mut pl = synth.payload.clone();
-            pl["permissionId"] = json!(perm_id);
-            pl["sessionId"] = json!(synth.session_id.to_string());
-            st.bridge
-                .sse
-                .send_direct_to(&tx, "permission-request", pl, Some(synth.session_id));
+        // Collect running session IDs for screen snapshot (outside inner borrow).
+        let running_sids: Vec<Uuid> = inner
+            .sessions
+            .iter()
+            .filter(|(_, s)| s.state == "running")
+            .map(|(id, _)| *id)
+            .collect();
+        drop(inner);
+
+        for sid in running_sids {
+            if let Some(text) = cw_pty::get_screen_snapshot(sid).await {
+                if !text.is_empty() {
+                    st.bridge.sse.send_direct_to(
+                        &tx,
+                        "pty-sync",
+                        json!({ "text": text, "full": true, "screen": true }),
+                        Some(sid),
+                    );
+                }
+            }
         }
     }
     st.bridge.sse.register_complete(tx, snapshot_id);
@@ -236,7 +252,7 @@ async fn handle_command(
             .map(std::path::PathBuf::from)
             .or_else(dirs::home_dir)
             .unwrap_or_else(|| std::path::PathBuf::from("."));
-        if agent != "claude" && agent != "codex" {
+        if agent != "claude" && agent != "codex" && agent != "gemini" {
             return (
                 StatusCode::BAD_REQUEST,
                 Json(json!({ "error": format!("Invalid agent: {}", agent) })),
@@ -316,16 +332,6 @@ async fn handle_command(
                 }
             }
             drop(inner);
-            let ok = codex_monitor::resolve_codex_synthetic_permission(
-                st.bridge.clone(),
-                pid,
-                body.get("selectedOption").and_then(|v| v.as_str()),
-                opt_idx,
-            )
-            .await;
-            if ok {
-                return (StatusCode::OK, Json(json!({ "ok": true }))).into_response();
-            }
             return (
                 StatusCode::NOT_FOUND,
                 Json(json!({ "error": "No pending permission with that ID" })),
@@ -346,17 +352,11 @@ async fn handle_command(
             if let Some(slot) = inner.sessions.get(&sid) {
                 let no_pty = slot.pty.is_none();
                 let agent = slot.agent.clone();
-                let cwd = slot.cwd.clone();
-                let _folder = slot.folder_name.clone();
                 if no_pty {
                     if let Some(ref cw_info) = slot.cw {
                         let socket_path = cw_info.socket_path.clone();
                         drop(inner);
-                        let pty_input = if cmd_str.ends_with('\n') {
-                            cmd_str.clone()
-                        } else {
-                            format!("{}\n", cmd_str)
-                        };
+                        let pty_input = format!("{}\r", cmd_str.trim_end_matches('\n').trim_end_matches('\r'));
                         match cw_socket::write_to_cw(&socket_path, &pty_input).await {
                             Ok(_) => {
                                 return (
@@ -371,117 +371,28 @@ async fn handle_command(
                                     .into_response();
                             }
                             Err(e) => {
-                                let mut inner = st.bridge.inner.write().await;
-                                if let Some(slot) = inner.sessions.get_mut(&sid) {
-                                    slot.state = "ended".into();
-                                    if let Some(ref cw) = slot.cw {
-                                        let _ = std::fs::remove_file(&cw.socket_path);
-                                    }
-                                    slot.cw = None;
-                                }
-                                drop(inner);
-                                st.bridge.sse.push(
-                                    "session",
-                                    json!({
-                                        "state": "ended",
-                                        "reason": "cw-socket-failed",
-                                    }),
-                                    Some(sid),
-                                );
                                 return (
-                                    StatusCode::INTERNAL_SERVER_ERROR,
+                                    StatusCode::SERVICE_UNAVAILABLE,
                                     Json(json!({ "error": format!("cw socket: {}", e) })),
                                 )
                                     .into_response();
                             }
                         }
-                    }
-                    let prompt = cmd_str.trim_end_matches('\n').trim();
-                    if prompt.is_empty() {
-                        return (StatusCode::BAD_REQUEST, Json(json!({ "error": "Empty command" }))).into_response();
-                    }
-                    let bin = if agent == "codex" {
-                        inner.codex_bin.clone()
                     } else {
-                        inner.claude_bin.clone()
-                    };
-                    let Some(bin) = bin else {
+                        let prompt = cmd_str.trim_end_matches('\n').trim();
+                        if prompt.is_empty() {
+                            drop(inner);
+                            return (StatusCode::BAD_REQUEST, Json(json!({ "error": "Empty command" }))).into_response();
+                        }
+                        drop(inner);
                         return (
-                            StatusCode::INTERNAL_SERVER_ERROR,
-                            Json(json!({ "error": format!("No binary found for {}", agent) })),
+                            StatusCode::SERVICE_UNAVAILABLE,
+                            Json(json!({
+                                "error": "Session has no active PTY or cw connection"
+                            })),
                         )
                             .into_response();
-                    };
-                    drop(inner);
-                    let args: Vec<String> = if agent == "codex" {
-                        vec!["exec".into(), prompt.into()]
-                    } else {
-                        vec!["-p".into(), prompt.into(), "--continue".into()]
-                    };
-                    let bridge = st.bridge.clone();
-                    tokio::spawn(async move {
-                        let Ok(mut child) = Command::new(bin)
-                            .args(&args)
-                            .current_dir(&cwd)
-                            .stdin(std::process::Stdio::null())
-                            .stdout(std::process::Stdio::piped())
-                            .stderr(std::process::Stdio::piped())
-                            .spawn()
-                        else {
-                            return;
-                        };
-                        let stdout = child.stdout.take();
-                        let stderr = child.stderr.take();
-                        let sid2 = sid;
-                        let b = bridge.clone();
-                        tokio::spawn(async move {
-                            use tokio::io::AsyncReadExt;
-                            if let Some(mut o) = stdout {
-                                let mut buf = vec![0u8; 4096];
-                                loop {
-                                    match o.read(&mut buf).await {
-                                        Ok(0) => break,
-                                        Ok(n) => {
-                                            let t = String::from_utf8_lossy(&buf[..n]).trim().to_string();
-                                            if !t.is_empty() {
-                                                b.sse.push("pty-output", json!({ "text": t }), Some(sid2));
-                                            }
-                                        }
-                                        Err(_) => break,
-                                    }
-                                }
-                            }
-                        });
-                        let b = bridge.clone();
-                        tokio::spawn(async move {
-                            use tokio::io::AsyncReadExt;
-                            if let Some(mut e) = stderr {
-                                let mut buf = vec![0u8; 4096];
-                                loop {
-                                    match e.read(&mut buf).await {
-                                        Ok(0) => break,
-                                        Ok(n) => {
-                                            let t = String::from_utf8_lossy(&buf[..n]).trim().to_string();
-                                            if !t.is_empty() && !t.contains("tcgetattr") {
-                                                b.sse.push("pty-output", json!({ "text": t }), Some(sid2));
-                                            }
-                                        }
-                                        Err(_) => break,
-                                    }
-                                }
-                            }
-                        });
-                    });
-                    return (
-                        StatusCode::OK,
-                        Json(json!({
-                            "ok": true,
-                            "sessionId": sid.to_string(),
-                            "agent": agent,
-                            "prompt": true,
-                        })),
-                    )
-                        .into_response();
+                    }
                 }
             } else {
                 return (StatusCode::NOT_FOUND, Json(json!({ "error": "No session with that ID" }))).into_response();
@@ -778,6 +689,10 @@ pub fn router(bridge: Arc<BridgeState>) -> axum::Router {
         .route("/cw/register", post(cw_routes::handle_cw_register))
         .route("/cw/unregister", post(cw_routes::handle_cw_unregister))
         .route("/cw/heartbeat", post(cw_routes::handle_cw_heartbeat))
+        .route(
+            "/cw/pty/{session_id}",
+            post(cw_pty::handle_cw_pty_stream).layer(DefaultBodyLimit::disable()),
+        )
         .layer(
             tower_http::cors::CorsLayer::new()
                 .allow_origin(tower_http::cors::Any)

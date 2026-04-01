@@ -11,12 +11,10 @@ import { useLocalSearchParams, router } from 'expo-router'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useSessionStore } from '@/stores/sessionStore'
 import { ApprovalSheet } from '@/components/ApprovalSheet'
-import { TerminalView } from '@/components/TerminalView'
 import { ChatMessageList } from '@/components/ChatMessageList'
+import { TerminalView } from '@/components/TerminalView'
 import { ChatInput } from '@/components/ChatInput'
 import type { AgentType, SessionActivity } from '@/types/session'
-
-type ViewMode = 'chat' | 'terminal'
 
 const agentConfig: Record<AgentType, { letter: string; color: string }> = {
   claude: { letter: 'C', color: '#f97316' },
@@ -52,46 +50,22 @@ function AgentIcon({ agent }: { agent: AgentType }) {
   )
 }
 
-function ModeTabs({
-  mode,
-  onChangeMode,
-  terminalDisabled,
-}: {
-  mode: ViewMode
-  onChangeMode: (m: ViewMode) => void
-  terminalDisabled: boolean
-}) {
+type TabId = 'terminal' | 'chat'
+
+function TabBar({ active, onSelect }: { active: TabId; onSelect: (t: TabId) => void }) {
   return (
     <View style={styles.tabBar}>
-      <Pressable
-        style={[styles.tab, mode === 'chat' && styles.tabActive]}
-        onPress={() => onChangeMode('chat')}
-      >
-        <Text
-          style={[styles.tabText, mode === 'chat' && styles.tabTextActive]}
+      {(['terminal', 'chat'] as const).map((t) => (
+        <Pressable
+          key={t}
+          onPress={() => onSelect(t)}
+          style={[styles.tab, active === t && styles.tabActive]}
         >
-          💬 Chat
-        </Text>
-      </Pressable>
-      <Pressable
-        style={[
-          styles.tab,
-          mode === 'terminal' && styles.tabActive,
-          terminalDisabled && styles.tabDisabled,
-        ]}
-        onPress={() => !terminalDisabled && onChangeMode('terminal')}
-        disabled={terminalDisabled}
-      >
-        <Text
-          style={[
-            styles.tabText,
-            mode === 'terminal' && styles.tabTextActive,
-            terminalDisabled && styles.tabTextDisabled,
-          ]}
-        >
-          🖥 Terminal
-        </Text>
-      </Pressable>
+          <Text style={[styles.tabText, active === t && styles.tabTextActive]}>
+            {t === 'terminal' ? 'Terminal' : 'Chat'}
+          </Text>
+        </Pressable>
+      ))}
     </View>
   )
 }
@@ -102,19 +76,8 @@ export default function SessionDetailScreen() {
   const session = useSessionStore(
     useCallback((s) => s.sessions.get(id ?? ''), [id]),
   )
-  const chatMessages = useSessionStore(
-    useCallback((s) => s.chatMessages.get(id ?? ''), [id]),
-  )
-  const clearLines = useSessionStore((s) => s.clearLines)
-
-  const hasChatData = (chatMessages?.length ?? 0) > 0
-  const hasTerminalData = (session?.lines.length ?? 0) > 0
-
-  const isCwSession = session != null && !hasTerminalData && hasChatData
-  const defaultMode: ViewMode = hasChatData || isCwSession ? 'chat' : 'terminal'
-
-  const [mode, setMode] = useState<ViewMode>(defaultMode)
   const isEnded = session?.activity === 'ended'
+  const [tab, setTab] = useState<TabId>('terminal')
 
   if (!session) {
     return (
@@ -156,42 +119,17 @@ export default function SessionDetailScreen() {
         <StatusBadge activity={session.activity} />
       </View>
 
-      {/* Mode tabs */}
-      <ModeTabs
-        mode={mode}
-        onChangeMode={setMode}
-        terminalDisabled={isCwSession}
-      />
+      <TabBar active={tab} onSelect={setTab} />
 
-      {/* Content */}
-      {mode === 'chat' ? (
-        <ChatMessageList sessionId={session.id} />
-      ) : (
+      {tab === 'terminal' ? (
         <TerminalView sessionId={session.id} />
+      ) : (
+        <ChatMessageList sessionId={session.id} />
       )}
 
-      {/* Input / Toolbar */}
-      {mode === 'chat' ? (
-        <View style={{ paddingBottom: Math.max(insets.bottom, 8) }}>
-          <ChatInput sessionId={session.id} disabled={isEnded} />
-        </View>
-      ) : (
-        <View
-          style={[
-            styles.toolbar,
-            { paddingBottom: Math.max(insets.bottom, 8) },
-          ]}
-        >
-          <Pressable
-            onPress={() => clearLines(session.id)}
-            hitSlop={8}
-            style={styles.clearBtn}
-          >
-            <Text style={styles.clearIcon}>🗑</Text>
-          </Pressable>
-          <Text style={styles.toolbarHint}>Terminal output</Text>
-        </View>
-      )}
+      <View style={{ paddingBottom: Math.max(insets.bottom, 8) }}>
+        <ChatInput sessionId={session.id} disabled={isEnded} />
+      </View>
 
       <ApprovalSheet sessionId={id ?? ''} />
     </KeyboardAvoidingView>
@@ -283,49 +221,19 @@ const styles = StyleSheet.create({
   },
   tab: {
     flex: 1,
-    paddingVertical: 10,
     alignItems: 'center',
-    borderBottomWidth: 2,
-    borderBottomColor: 'transparent',
+    paddingVertical: 8,
   },
   tabActive: {
+    borderBottomWidth: 2,
     borderBottomColor: '#f97316',
   },
-  tabDisabled: {
-    opacity: 0.4,
-  },
   tabText: {
-    color: '#71717a',
+    color: '#52525b',
     fontSize: 13,
     fontWeight: '600',
   },
   tabTextActive: {
     color: '#fafafa',
-  },
-  tabTextDisabled: {
-    color: '#3f3f46',
-  },
-  toolbar: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: 12,
-    paddingTop: 8,
-    gap: 8,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: '#27272a',
-    backgroundColor: '#0c0c0f',
-  },
-  clearBtn: {
-    width: 36,
-    height: 36,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  clearIcon: {
-    fontSize: 16,
-  },
-  toolbarHint: {
-    color: '#52525b',
-    fontSize: 12,
   },
 })

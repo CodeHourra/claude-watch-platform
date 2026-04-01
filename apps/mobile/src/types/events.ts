@@ -25,6 +25,14 @@ export interface PtyOutputEvent {
   text: string
 }
 
+export interface PtySyncEvent {
+  type: 'pty-sync'
+  sessionId?: string
+  text: string
+  /** When true, replace terminal buffer before applying `text` (SSE reconnect). */
+  full?: boolean
+}
+
 export interface PermissionRequestEvent {
   type: 'permission-request'
   sessionId?: string
@@ -94,6 +102,7 @@ export type BridgeEvent =
   | SessionEvent
   | ToolOutputEvent
   | PtyOutputEvent
+  | PtySyncEvent
   | PermissionRequestEvent
   | PermissionClearedEvent
   | TaskCompleteEvent

@@ -27,6 +27,12 @@ export type HookStatus = {
   expectedPort: number;
 };
 
+export type CwInstallStatus = {
+  installed: boolean;
+  path: string | null;
+  versionMatch: boolean;
+};
+
 export const api = {
   getStatus: () => invoke<AppStatus>("get_status"),
   getSessions: () => invoke<SessionSnapshot[]>("get_sessions"),
@@ -34,4 +40,7 @@ export const api = {
   installHooks: () => invoke<HookStatus>("install_hooks_cmd"),
   uninstallHooks: () => invoke<void>("uninstall_hooks_cmd"),
   getHooksStatus: () => invoke<HookStatus>("get_hooks_status_cmd"),
+  installCw: () => invoke<CwInstallStatus>("install_cw_cmd"),
+  uninstallCw: () => invoke<void>("uninstall_cw_cmd"),
+  getCwStatus: () => invoke<CwInstallStatus>("get_cw_status_cmd"),
 };

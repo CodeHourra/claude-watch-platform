@@ -1,9 +1,8 @@
 //! Claude Watch — Tauri Mac Bridge (HTTP/SSE + tray + dashboard).
 
 mod binaries;
-mod claude_monitor;
-mod codex_monitor;
 mod commands;
+mod cw_pty;
 mod cw_routes;
 mod cw_socket;
 mod discovery;
@@ -54,13 +53,7 @@ pub fn run() {
 
             let b = bridge.clone();
             tauri::async_runtime::spawn(async move {
-                let mut tick =
-                    tokio::time::interval(Duration::from_millis(state::CODEX_SESSION_SCAN_INTERVAL_MS));
-                loop {
-                    tick.tick().await;
-                    codex_monitor::codex_monitor_tick(b.clone()).await;
-                    claude_monitor::claude_monitor_tick(b.clone()).await;
-                }
+                cw_pty::flush_loop(b).await;
             });
 
             let b = bridge.clone();

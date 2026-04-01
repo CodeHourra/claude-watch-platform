@@ -38,7 +38,7 @@ pub async fn get_status(bridge: State<'_, Arc<BridgeState>>) -> Result<AppStatus
         bridge_state: inner.bridge_state.clone(),
         sse_clients: bridge.sse.client_count(),
         event_buffer_size: bridge.sse.buffer_len(),
-        pending_permissions: inner.pending_permission_tx.len() + inner.codex_synthetic_permissions.len(),
+        pending_permissions: inner.pending_permission_tx.len(),
     })
 }
 
@@ -92,13 +92,33 @@ pub async fn install_cw_cmd(app: tauri::AppHandle) -> Result<CwInstallStatus, St
         .resource_dir()
         .map_err(|e| e.to_string())?
         .join("binaries/cw");
+
+    let resource_valid = resource.exists()
+        && std::fs::metadata(&resource).map(|m| m.len() > 0).unwrap_or(false);
+
+    let source = if resource_valid {
+        resource
+    } else {
+        let manifest_dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+        let output = std::process::Command::new("cargo")
+            .args(["build", "--bin", "cw"])
+            .current_dir(&manifest_dir)
+            .output()
+            .map_err(|e| format!("cargo build failed to start: {}", e))?;
+        if !output.status.success() {
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            return Err(format!("cargo build --bin cw failed:\n{}", stderr));
+        }
+        manifest_dir.join("target/debug/cw")
+    };
+
     let target = dirs::home_dir()
         .ok_or("No home dir")?
         .join(".local/bin/cw");
     if let Some(parent) = target.parent() {
         std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
     }
-    std::fs::copy(&resource, &target).map_err(|e| e.to_string())?;
+    std::fs::copy(&source, &target).map_err(|e| e.to_string())?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;

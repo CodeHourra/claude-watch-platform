@@ -47,7 +47,7 @@ setup-mobile: ## Install Mobile dependencies (npm)
 # ─── Development ───────────────────────────────────────────────────────────────
 
 .PHONY: dev
-dev: dev-bridge ## Start Bridge in dev mode (alias)
+dev: build-cw dev-bridge ## Build cw + start Bridge dev mode
 
 .PHONY: dev-bridge
 dev-bridge: ## Start Bridge (Tauri dev — Vite HMR + native window)
@@ -72,7 +72,7 @@ dev-web: ## Start Bridge Vite dev server only (no Tauri window)
 # ─── Build ─────────────────────────────────────────────────────────────────────
 
 .PHONY: build
-build: build-bridge ## Build all (alias for build-bridge)
+build: build-bridge build-cw ## Build all (Bridge + cw)
 
 .PHONY: build-bridge
 build-bridge: ## Build Bridge production (Tauri → .dmg/.app)
@@ -83,6 +83,29 @@ build-bridge: ## Build Bridge production (Tauri → .dmg/.app)
 build-bridge-debug: ## Build Bridge debug (Tauri debug build)
 	@echo "$(C_YELLOW)▸ Building Tauri debug...$(C_RESET)"
 	cd $(BRIDGE_DIR) && npm run tauri build -- --debug
+
+.PHONY: build-cw
+build-cw: ## Build cw PTY proxy binary
+	@echo "$(C_YELLOW)▸ Building cw binary...$(C_RESET)"
+	cd $(TAURI_DIR) && cargo build --bin cw
+	@mkdir -p $(TAURI_DIR)/binaries
+	@cp $(TAURI_DIR)/target/debug/cw $(TAURI_DIR)/binaries/cw
+	@echo "$(C_GREEN)▸ cw built → $(TAURI_DIR)/binaries/cw$(C_RESET)"
+
+.PHONY: build-cw-release
+build-cw-release: ## Build cw PTY proxy binary (release)
+	@echo "$(C_YELLOW)▸ Building cw binary (release)...$(C_RESET)"
+	cd $(TAURI_DIR) && cargo build --release --bin cw
+	@mkdir -p $(TAURI_DIR)/binaries
+	@cp $(TAURI_DIR)/target/release/cw $(TAURI_DIR)/binaries/cw
+	@echo "$(C_GREEN)▸ cw built → $(TAURI_DIR)/binaries/cw$(C_RESET)"
+
+.PHONY: install-cw
+install-cw: build-cw ## Build and install cw to ~/.local/bin
+	@mkdir -p $(HOME)/.local/bin
+	@cp $(TAURI_DIR)/binaries/cw $(HOME)/.local/bin/cw
+	@chmod 755 $(HOME)/.local/bin/cw
+	@echo "$(C_GREEN)▸ cw installed → ~/.local/bin/cw$(C_RESET)"
 
 .PHONY: build-mobile
 build-mobile: ## Build Mobile iOS (EAS development)
@@ -102,7 +125,7 @@ build-web: ## Build Bridge frontend only (Vite)
 # ─── Test / Lint ───────────────────────────────────────────────────────────────
 
 .PHONY: test
-test: test-mobile ## Run all tests
+test: test-mobile test-cw ## Run all tests
 
 .PHONY: test-mobile
 test-mobile: ## Run Mobile Jest tests
@@ -114,8 +137,15 @@ test-bridge: ## Run Bridge Rust tests
 	@echo "$(C_CYAN)▸ Running Rust tests...$(C_RESET)"
 	cd $(TAURI_DIR) && cargo test
 
+.PHONY: test-cw
+test-cw: ## Verify cw binary builds and runs
+	@echo "$(C_CYAN)▸ Checking cw binary...$(C_RESET)"
+	cd $(TAURI_DIR) && cargo build --bin cw
+	@$(TAURI_DIR)/target/debug/cw --help 2>&1 | head -1 || true
+	@echo "$(C_GREEN)▸ cw build OK$(C_RESET)"
+
 .PHONY: lint
-lint: lint-mobile lint-bridge-rust ## Run all linters
+lint: lint-mobile lint-bridge-rust lint-cw ## Run all linters
 
 .PHONY: lint-mobile
 lint-mobile: ## Lint Mobile (expo lint)
@@ -125,15 +155,20 @@ lint-mobile: ## Lint Mobile (expo lint)
 lint-bridge-rust: ## Lint Bridge Rust (clippy)
 	cd $(TAURI_DIR) && cargo clippy -- -D warnings
 
+.PHONY: lint-cw
+lint-cw: ## Lint cw binary (clippy)
+	cd $(TAURI_DIR) && cargo clippy --bin cw -- -D warnings
+
 # ─── Clean ─────────────────────────────────────────────────────────────────────
 
 .PHONY: clean
 clean: clean-bridge clean-mobile ## Clean all build artifacts
 
 .PHONY: clean-bridge
-clean-bridge: ## Clean Bridge (Vite dist + Cargo target)
+clean-bridge: ## Clean Bridge (Vite dist + Cargo target + cw binaries)
 	@echo "$(C_YELLOW)▸ Cleaning Bridge...$(C_RESET)"
 	rm -rf $(BRIDGE_DIR)/dist
+	rm -rf $(TAURI_DIR)/binaries
 	cd $(TAURI_DIR) && cargo clean
 
 .PHONY: clean-mobile

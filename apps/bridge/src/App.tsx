@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useState } from "react";
 import "./App.css";
+import { CwManager } from "./components/CwManager";
 import { EventLog } from "./components/EventLog";
 import { HooksManager } from "./components/HooksManager";
 import { PairingFocus } from "./components/PairingFocus";
 import { SessionList } from "./components/SessionList";
 import { StatusPanel } from "./components/StatusPanel";
-import { api, type AppStatus, type HookStatus, type SessionSnapshot } from "./lib/tauri";
+import { api, type AppStatus, type CwInstallStatus, type HookStatus, type SessionSnapshot } from "./lib/tauri";
 
 type TabId = "overview" | "sessions" | "hooks" | "log";
 
@@ -21,20 +22,23 @@ function App() {
   const [status, setStatus] = useState<AppStatus | null>(null);
   const [sessions, setSessions] = useState<SessionSnapshot[]>([]);
   const [hooks, setHooks] = useState<HookStatus | null>(null);
+  const [cw, setCw] = useState<CwInstallStatus | null>(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
 
   const refresh = useCallback(async () => {
     try {
       setErr(null);
-      const [st, sess, hk] = await Promise.all([
+      const [st, sess, hk, cwSt] = await Promise.all([
         api.getStatus(),
         api.getSessions(),
         api.getHooksStatus(),
+        api.getCwStatus(),
       ]);
       setStatus(st);
       setSessions(sess);
       setHooks(hk);
+      setCw(cwSt);
     } catch (e) {
       setErr(String(e));
     }
@@ -97,6 +101,30 @@ function App() {
     }
   };
 
+  const installCw = async () => {
+    setBusy(true);
+    try {
+      const st = await api.installCw();
+      setCw(st);
+    } catch (e) {
+      setErr(String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const uninstallCw = async () => {
+    setBusy(true);
+    try {
+      await api.uninstallCw();
+      await refresh();
+    } catch (e) {
+      setErr(String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
   return (
     <div className="bridge-shell">
       {err && <div className="error">{err}</div>}
@@ -130,6 +158,14 @@ function App() {
               busy={busy}
               compact
             />
+            <CwManager
+              cw={cw}
+              onInstall={installCw}
+              onUninstall={uninstallCw}
+              onRefresh={refresh}
+              busy={busy}
+              compact
+            />
             <EventLog status={status} />
           </div>
         </div>
@@ -147,6 +183,13 @@ function App() {
             hooks={hooks}
             onInstall={installHooks}
             onUninstall={uninstallHooks}
+            onRefresh={refresh}
+            busy={busy}
+          />
+          <CwManager
+            cw={cw}
+            onInstall={installCw}
+            onUninstall={uninstallCw}
             onRefresh={refresh}
             busy={busy}
           />

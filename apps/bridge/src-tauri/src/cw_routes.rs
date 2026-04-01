@@ -58,7 +58,7 @@ pub async fn handle_cw_register(
         )
             .into_response();
     };
-    if agent != "claude" && agent != "codex" {
+    if agent != "claude" && agent != "codex" && agent != "gemini" {
         return (
             StatusCode::BAD_REQUEST,
             Json(json!({ "error": format!("Invalid agent: {}", agent) })),
@@ -103,8 +103,27 @@ pub async fn handle_cw_register(
         last_heartbeat: now,
     };
 
-    {
+    let replaced_hook_sessions: Vec<Uuid> = {
         let mut inner = st.bridge.inner.write().await;
+        // Drop hook-only placeholder slots (no PTY, no cw) for the same cwd so we
+        // do not keep duplicate session IDs when hooks fired during a cw restart gap.
+        let hook_orphans: Vec<Uuid> = inner
+            .sessions
+            .iter()
+            .filter(|(id, s)| {
+                **id != session_id
+                    && s.state == "running"
+                    && s.pty.is_none()
+                    && s.cw.is_none()
+                    && s.cwd == cwd
+            })
+            .map(|(id, _)| *id)
+            .collect();
+        for oid in &hook_orphans {
+            inner.sessions.remove(oid);
+            inner.cw_pty_transcript.remove(oid);
+            inner.cw_pty_sse_buf.remove(oid);
+        }
         let created_at = inner
             .sessions
             .get(&session_id)
@@ -121,7 +140,22 @@ pub async fn handle_cw_register(
                 created_at,
                 pty: None,
                 cw: Some(cw),
+                cw_detached_at_ms: None,
             },
+        );
+        hook_orphans
+    };
+
+    for oid in replaced_hook_sessions {
+        st.bridge.sse.push(
+            "session",
+            json!({
+                "state": "ended",
+                "reason": "replaced-by-cw",
+                "agent": agent,
+                "folderName": folder,
+            }),
+            Some(oid),
         );
     }
 
@@ -155,7 +189,8 @@ pub async fn handle_cw_unregister(
             .into_response();
     };
 
-    let (folder, agent) = {
+    // Soft detach: keep `running` so hooks still resolve by cwd until re-register or detach timeout.
+    {
         let mut inner = st.bridge.inner.write().await;
         let Some(slot) = inner.sessions.get_mut(&session_id) else {
             return (
@@ -164,20 +199,10 @@ pub async fn handle_cw_unregister(
             )
                 .into_response();
         };
-        slot.state = "ended".into();
-        slot.cw = None;
-        (slot.folder_name.clone(), slot.agent.clone())
-    };
-
-    st.bridge.sse.push(
-        "session",
-        json!({
-            "state": "ended",
-            "agent": agent,
-            "folderName": folder,
-        }),
-        Some(session_id),
-    );
+        // Keep cw + socket_path alive so iOS can still send commands during the gap.
+        // Only mark detach time; actual cleanup happens on heartbeat timeout or re-register.
+        slot.cw_detached_at_ms = Some(chrono::Utc::now().timestamp_millis());
+    }
 
     (StatusCode::OK, Json(json!({ "ok": true }))).into_response()
 }
@@ -219,20 +244,33 @@ pub async fn handle_cw_heartbeat(
     (StatusCode::OK, Json(json!({ "ok": true }))).into_response()
 }
 
-/// Check for cw sessions whose heartbeat has timed out (>30s).
+/// Check for cw sessions whose heartbeat (or soft-detach) has timed out.
 /// Mark them as ended and push SSE notification.
 pub async fn check_cw_heartbeat_timeouts(bridge: Arc<BridgeState>) {
     let now = chrono::Utc::now().timestamp_millis();
-    let timeout_ms: i64 = 30_000;
+    // Mobile / reconnect gaps: too short → false "ended" while Claude Code still runs.
+    let timeout_ms: i64 = 120_000;
 
     let mut timed_out: Vec<(Uuid, String, String)> = vec![];
 
     {
         let inner = bridge.inner.read().await;
         for (id, slot) in &inner.sessions {
-            if slot.state == "running" {
-                if let Some(ref cw) = slot.cw {
-                    if now - cw.last_heartbeat > timeout_ms {
+            if slot.state != "running" {
+                continue;
+            }
+            if let Some(ref cw) = slot.cw {
+                // Soft-detached sessions: check detach time (earlier than heartbeat).
+                let effective = match slot.cw_detached_at_ms {
+                    Some(t0) => t0.min(cw.last_heartbeat),
+                    None => cw.last_heartbeat,
+                };
+                if now - effective > timeout_ms {
+                    timed_out.push((*id, slot.folder_name.clone(), slot.agent.clone()));
+                }
+            } else if slot.pty.is_none() {
+                if let Some(t0) = slot.cw_detached_at_ms {
+                    if now - t0 > timeout_ms {
                         timed_out.push((*id, slot.folder_name.clone(), slot.agent.clone()));
                     }
                 }
@@ -252,6 +290,9 @@ pub async fn check_cw_heartbeat_timeouts(bridge: Arc<BridgeState>) {
             }
             slot.state = "ended".into();
             slot.cw = None;
+            slot.cw_detached_at_ms = None;
+            inner.cw_pty_transcript.remove(id);
+            inner.cw_pty_sse_buf.remove(id);
         }
     }
     drop(inner);

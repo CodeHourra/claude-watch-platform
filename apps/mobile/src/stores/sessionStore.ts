@@ -1,8 +1,37 @@
 import { create } from 'zustand'
+import type { BridgeSessionInfo } from '@/types/bridge'
 import type { ChatMessage } from '@/types/chat'
 import type { AgentType, Session, SessionActivity, TerminalLine } from '@/types/session'
 
 const MAX_LINES = 500
+const CHAT_MAX_MESSAGES = 500
+
+/** Normalize for duplicate detection (optimistic user msg vs SSE/JSONL echo). */
+function normalizeChatTextForDedupe(text: string): string {
+  return text.trim().replace(/\s+/g, ' ')
+}
+
+const DEDUPE_USER_TEXT_WINDOW_MS = 25_000
+const DEDUPE_USER_LOOKBACK = 24
+
+function isDuplicateUserByText(
+  existing: ChatMessage[],
+  msg: ChatMessage,
+): boolean {
+  if (msg.type !== 'user') return false
+  const incoming = normalizeChatTextForDedupe(msg.text)
+  if (!incoming) return false
+  const start = Math.max(0, existing.length - DEDUPE_USER_LOOKBACK)
+  for (let i = existing.length - 1; i >= start; i--) {
+    const m = existing[i]
+    if (m.type !== 'user') continue
+    if (normalizeChatTextForDedupe(m.text) !== incoming) continue
+    if (Math.abs(msg.timestamp - m.timestamp) <= DEDUPE_USER_TEXT_WINDOW_MS) {
+      return true
+    }
+  }
+  return false
+}
 
 interface SessionUpsertData {
   id: string
@@ -27,6 +56,8 @@ interface SessionState {
   chatMessages: Map<string, ChatMessage[]>
   appendChatMessage: (sessionId: string, msg: ChatMessage) => void
   clearChatMessages: (sessionId: string) => void
+  /** Replace session rows with Bridge snapshot; keep `_global`; drop ids not on Bridge. */
+  syncFromBridge: (remote: BridgeSessionInfo[]) => void
   reset: () => void
 }
 
@@ -218,11 +249,14 @@ export const useSessionStore = create<SessionState>()((set) => ({
 
   appendChatMessage: (sessionId, msg) => {
     set((state) => {
+      const existing = state.chatMessages.get(sessionId) ?? []
+      if (isDuplicateUserByText(existing, msg)) {
+        return { chatMessages: state.chatMessages }
+      }
       const updated = new Map(state.chatMessages)
-      const existing = updated.get(sessionId) ?? []
       let newMessages = [...existing, msg]
-      if (newMessages.length > 500) {
-        newMessages = newMessages.slice(newMessages.length - 500)
+      if (newMessages.length > CHAT_MAX_MESSAGES) {
+        newMessages = newMessages.slice(newMessages.length - CHAT_MAX_MESSAGES)
       }
       updated.set(sessionId, newMessages)
       return { chatMessages: updated }
@@ -234,6 +268,67 @@ export const useSessionStore = create<SessionState>()((set) => ({
       const updated = new Map(state.chatMessages)
       updated.delete(sessionId)
       return { chatMessages: updated }
+    })
+  },
+
+  syncFromBridge: (remote) => {
+    set((state) => {
+      const remoteIds = new Set(remote.map((r) => r.id))
+      const updated = new Map<string, Session>()
+
+      for (const r of remote) {
+        const prev = state.sessions.get(r.id)
+        // Bridge snapshot uses "running" | "ended"; treat anything except ended as active.
+        const activity: SessionActivity =
+          r.state === 'ended' ? 'ended' : 'running'
+        if (prev) {
+          updated.set(r.id, {
+            ...prev,
+            agent: r.agent as AgentType,
+            cwd: r.cwd,
+            folderName: r.folderName,
+            activity,
+            endedAt:
+              activity === 'ended' ? (prev.endedAt ?? Date.now()) : prev.endedAt,
+          })
+        } else {
+          updated.set(r.id, {
+            id: r.id,
+            agent: r.agent as AgentType,
+            cwd: r.cwd,
+            folderName: r.folderName,
+            displayName: '',
+            activity,
+            lines: [],
+            pendingApprovals: [],
+            startedAt: Date.now(),
+            endedAt: activity === 'ended' ? Date.now() : undefined,
+          })
+        }
+      }
+
+      const global = state.sessions.get('_global')
+      if (global) {
+        updated.set('_global', global)
+      }
+
+      const chatMessages = new Map(state.chatMessages)
+      for (const id of state.sessions.keys()) {
+        if (id !== '_global' && !remoteIds.has(id)) {
+          chatMessages.delete(id)
+        }
+      }
+
+      let activeSessionId = state.activeSessionId
+      if (activeSessionId && !updated.has(activeSessionId)) {
+        activeSessionId = null
+      }
+
+      return {
+        sessions: refreshDisplayNames(updated),
+        chatMessages,
+        activeSessionId,
+      }
     })
   },
 

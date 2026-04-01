@@ -1,16 +1,89 @@
 import React, { useState } from 'react'
 import { Platform, Pressable, StyleSheet, Text, View } from 'react-native'
+import Markdown from 'react-native-markdown-display'
 import type { ChatMessage } from '@/types/chat'
 
 interface ChatMessageCardProps {
   message: ChatMessage
 }
 
+const userMarkdownStyles = {
+  body: {
+    color: '#fff',
+    fontSize: 15,
+    lineHeight: 20,
+    margin: 0,
+    padding: 0,
+  },
+  paragraph: { marginTop: 0, marginBottom: 0 },
+  strong: { fontWeight: '700' as const },
+  em: { fontStyle: 'italic' as const },
+  code_inline: {
+    backgroundColor: 'rgba(0,0,0,0.25)',
+    color: '#fde68a',
+    paddingHorizontal: 4,
+    borderRadius: 4,
+    fontFamily: Platform.select({ ios: 'Menlo', default: 'monospace' }),
+  },
+  fence: {
+    marginVertical: 6,
+    padding: 8,
+    borderRadius: 8,
+    backgroundColor: 'rgba(0,0,0,0.2)',
+    fontFamily: Platform.select({ ios: 'Menlo', default: 'monospace' }),
+    fontSize: 12,
+    color: '#e4e4e7',
+  },
+  link: { color: '#93c5fd' },
+}
+
+const assistantMarkdownStyles = {
+  body: {
+    color: '#e4e4e7',
+    fontSize: 15,
+    lineHeight: 22,
+    margin: 0,
+    padding: 0,
+  },
+  paragraph: { marginTop: 0, marginBottom: 6 },
+  strong: { fontWeight: '700' as const, color: '#fafafa' },
+  em: { fontStyle: 'italic' as const },
+  bullet_list: { marginTop: 4, marginBottom: 4 },
+  ordered_list: { marginTop: 4, marginBottom: 4 },
+  list_item: { marginBottom: 2 },
+  code_inline: {
+    backgroundColor: '#27272a',
+    color: '#fdba74',
+    paddingHorizontal: 4,
+    borderRadius: 4,
+    fontFamily: Platform.select({ ios: 'Menlo', default: 'monospace' }),
+  },
+  fence: {
+    marginVertical: 8,
+    padding: 10,
+    borderRadius: 10,
+    backgroundColor: '#18181b',
+    borderWidth: 1,
+    borderColor: '#27272a',
+    fontFamily: Platform.select({ ios: 'Menlo', default: 'monospace' }),
+    fontSize: 12,
+    color: '#a1a1aa',
+  },
+  link: { color: '#38bdf8' },
+  blockquote: {
+    borderLeftColor: '#52525b',
+    borderLeftWidth: 3,
+    paddingLeft: 10,
+    marginVertical: 6,
+    color: '#a1a1aa',
+  },
+}
+
 function UserBubble({ text }: { text: string }) {
   return (
     <View style={styles.userRow}>
       <View style={styles.userBubble}>
-        <Text style={styles.userText}>{text}</Text>
+        <Markdown style={userMarkdownStyles}>{text}</Markdown>
       </View>
     </View>
   )
@@ -19,7 +92,7 @@ function UserBubble({ text }: { text: string }) {
 function AssistantBlock({ text }: { text: string }) {
   return (
     <View style={styles.assistantRow}>
-      <Text style={styles.assistantText}>{text}</Text>
+      <Markdown style={assistantMarkdownStyles}>{text}</Markdown>
     </View>
   )
 }
@@ -146,20 +219,10 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
     maxWidth: '80%',
   },
-  userText: {
-    color: '#fff',
-    fontSize: 15,
-    lineHeight: 20,
-  },
 
   assistantRow: {
     paddingHorizontal: 12,
     paddingVertical: 3,
-  },
-  assistantText: {
-    color: '#e4e4e7',
-    fontSize: 15,
-    lineHeight: 22,
   },
 
   thinkingRow: {

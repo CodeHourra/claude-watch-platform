@@ -19,10 +19,6 @@ pub const PERMISSION_TIMEOUT_MS: u64 = 600_000;
 pub const PORT_RANGE_START: u16 = 7860;
 pub const PORT_RANGE_END: u16 = 7869;
 
-pub const CODEX_SESSION_SCAN_INTERVAL_MS: u64 = 1_500;
-pub const CODEX_SESSION_BOOTSTRAP_LOOKBACK_MS: u64 = 30 * 60 * 1000;
-pub const CODEX_SESSION_SCAN_LIMIT: usize = 25;
-
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SessionSnapshot {
@@ -39,6 +35,7 @@ pub struct PtyBundle {
     pub stdin: Option<ChildStdin>,
 }
 
+#[allow(dead_code)]
 pub struct CwSession {
     pub session_id: Uuid,
     pub pid: u32,
@@ -58,56 +55,8 @@ pub struct SessionSlot {
     pub created_at: i64,
     pub pty: Option<Arc<Mutex<PtyBundle>>>,
     pub cw: Option<CwSession>,
-}
-
-#[derive(Default, Clone)]
-pub struct CodexFileState {
-    pub offset: u64,
-    pub remainder: String,
-    pub session_id: Option<String>,
-    pub cwd: Option<String>,
-    pub created_at: Option<i64>,
-    pub initialized: bool,
-}
-
-#[derive(Default, Clone)]
-pub struct ClaudeFileState {
-    pub offset: u64,
-    pub remainder: String,
-    pub session_id: Option<String>,
-    pub cwd: Option<String>,
-    pub created_at: Option<i64>,
-    pub initialized: bool,
-}
-
-#[derive(Default, Clone)]
-pub struct CodexLogState {
-    pub offset: u64,
-    pub remainder: String,
-    pub initialized: bool,
-}
-
-#[derive(Clone)]
-pub struct SyntheticPerm {
-    pub session_id: Uuid,
-    pub option_count: usize,
-    pub payload: serde_json::Value,
-}
-
-pub struct ExecApprovalCandidate {
-    pub command: String,
-    pub justification: String,
-    pub workdir: String,
-    pub prefix_rule: Vec<String>,
-    #[allow(dead_code)]
-    pub created_at: i64,
-}
-
-pub struct PendingToolCall {
-    #[allow(dead_code)]
-    pub session_id: Uuid,
-    pub name: String,
-    pub args: serde_json::Value,
+    /// Set when `cw` unregisters but the slot stays `running` for hook attachment; cleared on re-register.
+    pub cw_detached_at_ms: Option<i64>,
 }
 
 pub struct BridgeInner {
@@ -122,6 +71,7 @@ pub struct BridgeInner {
     pub bound_port: u16,
     pub claude_bin: Option<PathBuf>,
     pub codex_bin: Option<PathBuf>,
+    pub gemini_bin: Option<PathBuf>,
 
     pub sessions: HashMap<Uuid, SessionSlot>,
 
@@ -129,13 +79,10 @@ pub struct BridgeInner {
     pub pending_permission_tx: HashMap<String, tokio::sync::oneshot::Sender<serde_json::Value>>,
     pub pending_permission_bodies: HashMap<String, serde_json::Value>,
 
-    pub codex_session_files: HashMap<PathBuf, CodexFileState>,
-    pub claude_session_files: HashMap<PathBuf, ClaudeFileState>,
-    pub codex_pending_tool_calls: HashMap<String, PendingToolCall>,
-    pub codex_exec_approval_candidates: HashMap<String, ExecApprovalCandidate>,
-    pub codex_synthetic_permissions: HashMap<String, SyntheticPerm>,
-    pub codex_synthetic_by_session: HashMap<String, String>,
-    pub codex_log_state: CodexLogState,
+    /// Full PTY transcript for cw sessions (SSE `pty-sync` on reconnect).
+    pub cw_pty_transcript: HashMap<Uuid, String>,
+    /// Pending bytes merged before `pty-output` SSE push.
+    pub cw_pty_sse_buf: HashMap<Uuid, String>,
 }
 
 pub struct BridgeState {
@@ -158,16 +105,12 @@ impl BridgeState {
             bound_port: PORT_RANGE_START,
             claude_bin: binaries::find_claude(),
             codex_bin: binaries::find_codex(),
+            gemini_bin: binaries::find_gemini(),
             sessions: HashMap::new(),
             pending_permission_tx: HashMap::new(),
             pending_permission_bodies: HashMap::new(),
-            codex_session_files: HashMap::new(),
-            claude_session_files: HashMap::new(),
-            codex_pending_tool_calls: HashMap::new(),
-            codex_exec_approval_candidates: HashMap::new(),
-            codex_synthetic_permissions: HashMap::new(),
-            codex_synthetic_by_session: HashMap::new(),
-            codex_log_state: CodexLogState::default(),
+            cw_pty_transcript: HashMap::new(),
+            cw_pty_sse_buf: HashMap::new(),
         };
         let code = format!("{:06}", rand::thread_rng().gen_range(0..1_000_000));
         inner.pairing_code = Some(code);
