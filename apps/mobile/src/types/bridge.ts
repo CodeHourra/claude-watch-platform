@@ -30,6 +30,10 @@ export interface BridgeStatus {
   sseClients: number
   pendingPermissions: number
   eventBufferSize: number
+  /** Bridge 全局叙事数据源偏好（新 Bridge 才有）。 */
+  ingestPreference?: 'pty' | 'hooks'
+  hooksInstalled?: boolean
+  degradedReason?: string | null
 }
 
 export interface BridgeSessionInfo {

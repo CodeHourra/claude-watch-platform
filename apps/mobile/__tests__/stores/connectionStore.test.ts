@@ -14,6 +14,7 @@ jest.mock('../../src/services/bridgeService', () => ({
     loadCredentials: jest.fn(),
     isPaired: jest.fn(),
     getBaseURL: jest.fn(),
+    fetchStatus: jest.fn(),
   },
 }))
 
@@ -25,6 +26,7 @@ const { bridgeService } = jest.requireMock('../../src/services/bridgeService') a
     loadCredentials: jest.Mock
     isPaired: jest.Mock
     getBaseURL: jest.Mock
+    fetchStatus: jest.Mock
   }
 }
 
@@ -80,6 +82,7 @@ describe('connectionStore', () => {
       bridgeId: 'bid-1',
     })
     bridgeService.getBaseURL.mockReturnValue('http://192.168.0.1:8765')
+    bridgeService.fetchStatus.mockResolvedValue(null)
 
     await useConnectionStore.getState().pair('ABC123', 'http://192.168.0.1:8765')
 

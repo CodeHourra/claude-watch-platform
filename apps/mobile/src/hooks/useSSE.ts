@@ -48,6 +48,13 @@ export function useSSE() {
       },
       onStateChange: (state) => {
         setSseState(mapSseState(state))
+        if (state === 'connected' || state === 'polling') {
+          void bridgeService.fetchStatus().then((st) => {
+            if (st) {
+              useConnectionStore.getState().setBridgeMetaFromStatus(st)
+            }
+          })
+        }
       },
     })
 

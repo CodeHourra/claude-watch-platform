@@ -7,6 +7,8 @@ import { bridgeService } from '@/services/bridgeService'
 export function ConnectionBadge() {
   const sseState = useConnectionStore((s) => s.sseState)
   const machineName = useConnectionStore((s) => s.machineName)
+  const ingestPreference = useConnectionStore((s) => s.ingestPreference)
+  const degradedReason = useConnectionStore((s) => s.degradedReason)
   const pulseAnim = useRef(new Animated.Value(1)).current
 
   useEffect(() => {
@@ -31,12 +33,26 @@ export function ConnectionBadge() {
 
   const config = getStateConfig(sseState, machineName)
 
+  const metaHint =
+    sseState === 'connected' && degradedReason
+      ? `数据源: ${ingestPreference === 'hooks' ? 'Hooks' : 'PTY'} · ${degradedReason}`
+      : sseState === 'connected'
+        ? `数据源: ${ingestPreference === 'hooks' ? 'Hooks' : 'PTY'}`
+        : null
+
   return (
     <View style={[styles.container, { backgroundColor: config.bg }]}>
       <Animated.View style={[styles.dot, { backgroundColor: config.color, opacity: pulseAnim }]} />
-      <Text style={[styles.text, { color: config.textColor }]} numberOfLines={1}>
-        {config.label}
-      </Text>
+      <View style={styles.textCol}>
+        <Text style={[styles.text, { color: config.textColor }]} numberOfLines={1}>
+          {config.label}
+        </Text>
+        {metaHint ? (
+          <Text style={[styles.metaHint, { color: config.textColor }]} numberOfLines={2}>
+            {metaHint}
+          </Text>
+        ) : null}
+      </View>
       {sseState === 'disconnected' && (
         <Pressable onPress={handleReconnect} style={styles.reconnectBtn}>
           <Text style={styles.reconnectText}>重新连接</Text>
@@ -79,10 +95,19 @@ const styles = StyleSheet.create({
     borderRadius: 4,
     marginRight: 8,
   },
+  textCol: {
+    flex: 1,
+    minWidth: 0,
+  },
   text: {
     fontSize: 13,
     fontWeight: '600',
-    flex: 1,
+  },
+  metaHint: {
+    fontSize: 11,
+    fontWeight: '500',
+    opacity: 0.85,
+    marginTop: 2,
   },
   reconnectBtn: {
     paddingHorizontal: 10,
