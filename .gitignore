@@ -44,3 +44,4 @@ dist-ssr/
 claude-watch-platform.code-workspace
 
 .superpowers/brainstorm/*/.server*
+.cursor/debug-*.log

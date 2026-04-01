@@ -14,6 +14,9 @@ import { BUCKET_ACCENT, BUCKET_LABEL } from '@/types/hookCategories'
 
 const MONO = Platform.select({ ios: 'Menlo', default: 'monospace' })
 
+/** Stable fallback so zustand selector does not return a new `[]` every render (update depth loop). */
+const EMPTY_ROWS: HookTimelineRow[] = []
+
 const MD_STYLES = {
   body: { color: '#e4e4e7', fontSize: 15, lineHeight: 22 },
   paragraph: { marginTop: 0, marginBottom: 8 },
@@ -164,15 +167,27 @@ function renderRow(
 }
 
 export function HookTimelinePanel({ sessionId }: { sessionId: string }) {
-  const rows = useHookTimelineStore(useCallback((s) => s.rowsBySession[sessionId] ?? [], [sessionId]))
+  const rows = useHookTimelineStore(
+    useCallback((s) => s.rowsBySession[sessionId] ?? EMPTY_ROWS, [sessionId]),
+  )
   const listRef = useRef<FlatList<HookTimelineRow>>(null)
+  const prevLenRef = useRef(0)
 
   const onFocusPermission = useCallback((permissionId: string) => {
     useApprovalStore.getState().focusApproval(permissionId)
   }, [])
 
   useEffect(() => {
-    if (rows.length === 0) return
+    prevLenRef.current = 0
+  }, [sessionId])
+
+  useEffect(() => {
+    if (rows.length === 0) {
+      prevLenRef.current = 0
+      return
+    }
+    if (rows.length <= prevLenRef.current) return
+    prevLenRef.current = rows.length
     requestAnimationFrame(() => {
       listRef.current?.scrollToEnd({ animated: true })
     })
@@ -194,9 +209,6 @@ export function HookTimelinePanel({ sessionId }: { sessionId: string }) {
           </View>
         }
         contentContainerStyle={styles.listContent}
-        onContentSizeChange={() => {
-          listRef.current?.scrollToEnd({ animated: false })
-        }}
       />
     </View>
   )
