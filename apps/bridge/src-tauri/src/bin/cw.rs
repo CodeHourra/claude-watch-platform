@@ -1,20 +1,14 @@
 //! cw — transparent PTY proxy for Claude/Codex with Bridge remote input.
 
-use nix::errno::Errno;
-use nix::libc;
-use nix::pty::{openpty, OpenptyResult, Winsize};
-use nix::sys::signal::{self, SigHandler, Signal};
 use nix::sys::termios::{self, SetArg};
-use nix::sys::wait::{waitpid, WaitPidFlag, WaitStatus};
-use nix::unistd::{close, dup2, execvp, fork, read, setsid, write, ForkResult, Pid};
+use portable_pty::{native_pty_system, CommandBuilder, PtySize};
 use std::env;
-use std::ffi::CString;
-use std::io::Write;
-use std::os::fd::{AsRawFd, BorrowedFd, RawFd};
+use std::io::{Read, Write};
+use std::os::fd::AsRawFd;
 use std::path::PathBuf;
 use std::process;
-use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
-use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 use futures_util::StreamExt;
 use tokio::sync::mpsc;
 
@@ -44,53 +38,21 @@ fn init_log_file(session_id: &uuid::Uuid) {
     }
 }
 
-static SIGWINCH_RECEIVED: AtomicBool = AtomicBool::new(false);
-static CHILD_PID: AtomicI32 = AtomicI32::new(-1);
-static CHILD_EXITED: AtomicBool = AtomicBool::new(false);
-static CHILD_EXIT_CODE: AtomicI32 = AtomicI32::new(0);
-
-extern "C" fn handle_sigwinch(_: libc::c_int) {
-    SIGWINCH_RECEIVED.store(true, Ordering::SeqCst);
-}
-
-extern "C" fn handle_sigchld(_: libc::c_int) {
-    let pid = CHILD_PID.load(Ordering::SeqCst);
-    if pid > 0 {
-        match waitpid(Pid::from_raw(pid), Some(WaitPidFlag::WNOHANG)) {
-            Ok(WaitStatus::Exited(_, code)) => {
-                CHILD_EXIT_CODE.store(code, Ordering::SeqCst);
-                CHILD_EXITED.store(true, Ordering::SeqCst);
-            }
-            Ok(WaitStatus::Signaled(_, sig, _)) => {
-                CHILD_EXIT_CODE.store(128 + sig as i32, Ordering::SeqCst);
-                CHILD_EXITED.store(true, Ordering::SeqCst);
-            }
-            _ => {}
-        }
+fn get_pty_size() -> PtySize {
+    match terminal_size::terminal_size() {
+        Some((terminal_size::Width(w), terminal_size::Height(h))) => PtySize {
+            rows: h,
+            cols: w,
+            pixel_width: 0,
+            pixel_height: 0,
+        },
+        None => PtySize {
+            rows: 24,
+            cols: 80,
+            pixel_width: 0,
+            pixel_height: 0,
+        },
     }
-}
-
-fn get_terminal_size() -> Winsize {
-    let mut ws = Winsize {
-        ws_row: 24,
-        ws_col: 80,
-        ws_xpixel: 0,
-        ws_ypixel: 0,
-    };
-    unsafe {
-        libc::ioctl(libc::STDIN_FILENO, libc::TIOCGWINSZ, &mut ws);
-    }
-    ws
-}
-
-fn set_pty_size(master_fd: RawFd, ws: &Winsize) {
-    unsafe {
-        libc::ioctl(master_fd, libc::TIOCSWINSZ, ws as *const Winsize);
-    }
-}
-
-unsafe fn borrow_fd(raw: RawFd) -> BorrowedFd<'static> {
-    BorrowedFd::borrow_raw(raw)
 }
 
 fn main() {
@@ -138,133 +100,70 @@ fn main() {
         cw_log!("[cw] bridge={}", addr);
     }
 
-    let stdin_fd = unsafe { borrow_fd(libc::STDIN_FILENO) };
-    let saved_termios = termios::tcgetattr(stdin_fd).ok();
+    let stdin_fd = std::io::stdin().as_raw_fd();
+    let saved_termios = {
+        let fd = unsafe { std::os::fd::BorrowedFd::borrow_raw(stdin_fd) };
+        termios::tcgetattr(fd).ok()
+    };
 
-    let ws = get_terminal_size();
-    let OpenptyResult { master, slave } =
-        openpty(Some(&ws), None).expect("cw: failed to create pty");
-    let master_fd = master.as_raw_fd();
+    let pty_system = native_pty_system();
+    let pair = pty_system
+        .openpty(get_pty_size())
+        .expect("cw: failed to create pty");
 
-    match unsafe { fork() }.expect("cw: fork failed") {
-        ForkResult::Child => {
-            drop(master);
-            setsid().ok();
-
-            unsafe {
-                libc::ioctl(slave.as_raw_fd(), libc::TIOCSCTTY as _, 0);
-            }
-
-            dup2(slave.as_raw_fd(), 0).ok();
-            dup2(slave.as_raw_fd(), 1).ok();
-            dup2(slave.as_raw_fd(), 2).ok();
-            if slave.as_raw_fd() > 2 {
-                close(slave.as_raw_fd()).ok();
-            }
-
-            env::set_var(
-                "TERM",
-                env::var("TERM").unwrap_or_else(|_| "xterm-256color".into()),
-            );
-
-            let bin = CString::new(agent.as_str()).unwrap();
-            let mut c_args: Vec<CString> = vec![bin.clone()];
-            for a in &cli_args {
-                c_args.push(CString::new(a.as_str()).unwrap());
-            }
-            execvp(&bin, &c_args).expect("cw: exec failed");
-            unreachable!();
-        }
-        ForkResult::Parent { child } => {
-            drop(slave);
-            CHILD_PID.store(child.as_raw(), Ordering::SeqCst);
-
-            unsafe {
-                signal::signal(Signal::SIGWINCH, SigHandler::Handler(handle_sigwinch)).ok();
-                signal::signal(Signal::SIGCHLD, SigHandler::Handler(handle_sigchld)).ok();
-            }
-
-            if let Some(ref tc) = saved_termios {
-                let mut raw = tc.clone();
-                termios::cfmakeraw(&mut raw);
-                let stdin_fd = unsafe { borrow_fd(libc::STDIN_FILENO) };
-                termios::tcsetattr(stdin_fd, SetArg::TCSANOW, &raw).ok();
-            }
-
-            let exit_code =
-                run_relay(master_fd, &session_id, &agent, &cwd, bridge_addr.as_deref());
-
-            if let Some(ref tc) = saved_termios {
-                let stdin_fd = unsafe { borrow_fd(libc::STDIN_FILENO) };
-                termios::tcsetattr(stdin_fd, SetArg::TCSANOW, tc).ok();
-            }
-
-            process::exit(exit_code);
-        }
+    let mut cmd = CommandBuilder::new(&agent);
+    for arg in &cli_args {
+        cmd.arg(arg);
     }
-}
+    cmd.cwd(&cwd);
+    cmd.env(
+        "TERM",
+        env::var("TERM").unwrap_or_else(|_| "xterm-256color".into()),
+    );
 
-fn set_fd_nonblocking(fd: RawFd) {
-    unsafe {
-        let flags = libc::fcntl(fd, libc::F_GETFL);
-        if flags >= 0 {
-            libc::fcntl(fd, libc::F_SETFL, flags | libc::O_NONBLOCK);
-        }
-    }
-}
+    let child = pair.slave.spawn_command(cmd).expect("cw: spawn failed");
+    drop(pair.slave);
 
-/// Write as much of `pending` to stdout as possible without blocking; leaves the
-/// rest on `EAGAIN` so the relay loop can keep draining stdin → PTY.
-fn flush_stdout_nonblock(stdout_fd: RawFd, pending: &mut Vec<u8>) {
-    if pending.is_empty() {
-        return;
-    }
-    let out = unsafe { borrow_fd(stdout_fd) };
-    let mut offset = 0usize;
-    while offset < pending.len() {
-        match write(out, &pending[offset..]) {
-            Ok(0) => break,
-            Ok(w) => offset += w,
-            Err(Errno::EINTR) => continue,
-            Err(Errno::EAGAIN) => break,
-            Err(_) => {
-                pending.clear();
-                return;
-            }
-        }
-    }
-    if offset > 0 {
-        pending.drain(..offset);
-    }
-}
+    let reader = pair
+        .master
+        .try_clone_reader()
+        .expect("cw: clone reader failed");
+    let writer = pair
+        .master
+        .take_writer()
+        .expect("cw: take writer failed");
 
-async fn drain_stdout_pending(
-    stdout_async: &tokio::io::unix::AsyncFd<RawFd>,
-    stdout_fd: RawFd,
-    pending: &mut Vec<u8>,
-    budget: std::time::Duration,
-) {
-    let deadline = tokio::time::Instant::now() + budget;
-    while !pending.is_empty() && tokio::time::Instant::now() < deadline {
-        match tokio::time::timeout(
-            std::time::Duration::from_millis(50),
-            stdout_async.writable(),
-        )
-        .await
-        {
-            Ok(Ok(mut guard)) => {
-                flush_stdout_nonblock(stdout_fd, pending);
-                if !pending.is_empty() {
-                    guard.clear_ready();
-                }
-            }
-            _ => break,
-        }
+    if let Some(ref tc) = saved_termios {
+        let mut raw = tc.clone();
+        termios::cfmakeraw(&mut raw);
+        let fd = unsafe { std::os::fd::BorrowedFd::borrow_raw(stdin_fd) };
+        termios::tcsetattr(fd, SetArg::TCSANOW, &raw).ok();
     }
+
+    let exit_code = run_relay(
+        pair.master,
+        reader,
+        writer,
+        child,
+        &session_id,
+        &agent,
+        &cwd,
+        bridge_addr.as_deref(),
+    );
+
+    if let Some(ref tc) = saved_termios {
+        let fd = unsafe { std::os::fd::BorrowedFd::borrow_raw(stdin_fd) };
+        termios::tcsetattr(fd, SetArg::TCSANOW, tc).ok();
+    }
+
+    process::exit(exit_code);
 }
 
 fn run_relay(
-    master_fd: RawFd,
+    master: Box<dyn portable_pty::MasterPty + Send>,
+    reader: Box<dyn Read + Send>,
+    writer: Box<dyn Write + Send>,
+    mut child: Box<dyn portable_pty::Child + Send>,
     session_id: &uuid::Uuid,
     agent: &str,
     cwd: &PathBuf,
@@ -272,16 +171,55 @@ fn run_relay(
 ) -> i32 {
     let socket_path = format!("/tmp/cw-{}.sock", session_id);
 
+    let child_pid = child.process_id().unwrap_or(0);
+    let child_alive = Arc::new(AtomicBool::new(true));
+    let pty_writer: Arc<Mutex<Box<dyn Write + Send>>> = Arc::new(Mutex::new(writer));
+
+    let (pty_out_tx, mut pty_out_rx) = mpsc::unbounded_channel::<Vec<u8>>();
+    std::thread::spawn(move || {
+        let mut buf = [0u8; 32768];
+        let mut reader = reader;
+        loop {
+            match reader.read(&mut buf) {
+                Ok(0) => break,
+                Ok(n) => {
+                    if pty_out_tx.send(buf[..n].to_vec()).is_err() {
+                        break;
+                    }
+                }
+                Err(ref e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+                Err(_) => break,
+            }
+        }
+    });
+
+    let writer_for_stdin = Arc::clone(&pty_writer);
+    std::thread::spawn(move || {
+        let mut buf = [0u8; 4096];
+        let stdin = std::io::stdin();
+        let mut stdin = stdin.lock();
+        loop {
+            match stdin.read(&mut buf) {
+                Ok(0) => break,
+                Ok(n) => {
+                    if let Ok(mut w) = writer_for_stdin.lock() {
+                        if w.write_all(&buf[..n]).is_err() {
+                            break;
+                        }
+                    }
+                }
+                Err(ref e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+                Err(_) => break,
+            }
+        }
+    });
+
     let rt = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()
         .expect("cw: failed to create tokio runtime");
 
     rt.block_on(async {
-        set_fd_nonblocking(master_fd);
-        let master_fd_async =
-            tokio::io::unix::AsyncFd::new(master_fd).expect("cw: AsyncFd failed");
-
         let mut socket_listener = {
             let _ = std::fs::remove_file(&socket_path);
             tokio::net::UnixListener::bind(&socket_path).expect("cw: failed to bind unix socket")
@@ -294,126 +232,52 @@ fn run_relay(
             BridgeConnection::start(bridge_addr, session_id, agent, cwd, &socket_path, tap_rx)
                 .await;
 
-        let stdin_raw = libc::STDIN_FILENO;
-        set_fd_nonblocking(stdin_raw);
-        let stdin_async =
-            tokio::io::unix::AsyncFd::new(stdin_raw).expect("cw: AsyncFd stdin failed");
+        let mut sigwinch =
+            tokio::signal::unix::signal(tokio::signal::unix::SignalKind::window_change())
+                .expect("cw: failed to register SIGWINCH handler");
 
-        let stdout_fd = libc::STDOUT_FILENO;
-        set_fd_nonblocking(stdout_fd);
-        let stdout_async =
-            tokio::io::unix::AsyncFd::new(stdout_fd).expect("cw: AsyncFd stdout failed");
-        let mut stdout_pending: Vec<u8> = Vec::new();
-        let mut buf_master = [0u8; 32768];
-        let mut buf_stdin = [0u8; 4096];
+        let mut child_check_tick = tokio::time::interval(std::time::Duration::from_millis(200));
+        let mut exit_code = 0i32;
+        let mut child_exited = false;
 
         loop {
-            if CHILD_EXITED.load(Ordering::SeqCst) {
-                drain_master(
-                    &master_fd_async,
-                    &stdout_async,
-                    stdout_fd,
-                    &mut stdout_pending,
-                    &mut buf_master,
-                )
-                .await;
-                break;
-            }
-
-            if SIGWINCH_RECEIVED.swap(false, Ordering::SeqCst) {
-                let ws = get_terminal_size();
-                set_pty_size(master_fd, &ws);
-            }
-
             tokio::select! {
                 biased;
-                ready = stdout_async.writable(), if !stdout_pending.is_empty() => {
-                    if let Ok(mut guard) = ready {
-                        flush_stdout_nonblock(stdout_fd, &mut stdout_pending);
-                        if !stdout_pending.is_empty() {
-                            guard.clear_ready();
+
+                chunk = pty_out_rx.recv() => {
+                    match chunk {
+                        Some(data) => {
+                            let _ = std::io::stdout().write_all(&data);
+                            let _ = std::io::stdout().flush();
+                            let _ = tap_fwd.send(data);
                         }
+                        None => break,
                     }
                 }
-                ready = master_fd_async.readable() => {
-                    if let Ok(mut guard) = ready {
-                        let mut eof = false;
-                        loop {
-                            match read(master_fd, &mut buf_master) {
-                                Ok(0) => {
-                                    eof = true;
-                                    break;
-                                }
-                                Ok(n) => {
-                                    let _ = tap_fwd.send(buf_master[..n].to_vec());
-                                    stdout_pending.extend_from_slice(&buf_master[..n]);
-                                    flush_stdout_nonblock(stdout_fd, &mut stdout_pending);
-                                }
-                                Err(Errno::EAGAIN) => break,
-                                Err(Errno::EIO) => break,
-                                Err(_) => {
-                                    eof = true;
-                                    break;
-                                }
-                            }
-                        }
-                        guard.clear_ready();
-                        if eof {
-                            break;
-                        }
+
+                _ = sigwinch.recv() => {
+                    let _ = master.resize(get_pty_size());
+                }
+
+                _ = child_check_tick.tick(), if !child_exited => {
+                    if let Ok(Some(status)) = child.try_wait() {
+                        exit_code = status.exit_code() as i32;
+                        child_exited = true;
+                        child_alive.store(false, Ordering::SeqCst);
                     }
                 }
-                ready = stdin_async.readable() => {
-                    if let Ok(mut guard) = ready {
-                        let mut eof = false;
-                        loop {
-                            match read(stdin_raw, &mut buf_stdin) {
-                                Ok(0) => {
-                                    eof = true;
-                                    break;
-                                }
-                                Ok(n) => {
-                                    let mfd = unsafe { borrow_fd(master_fd) };
-                                    let mut off = 0;
-                                    while off < n {
-                                        match write(mfd, &buf_stdin[off..n]) {
-                                            Ok(w) => off += w,
-                                            Err(Errno::EINTR) => continue,
-                                            Err(Errno::EAGAIN) => {
-                                                tokio::task::yield_now().await;
-                                            }
-                                            Err(_) => {
-                                                eof = true;
-                                                break;
-                                            }
-                                        }
-                                    }
-                                    if eof {
-                                        break;
-                                    }
-                                }
-                                Err(Errno::EAGAIN) => break,
-                                Err(Errno::EIO) => break,
-                                Err(_) => {
-                                    eof = true;
-                                    break;
-                                }
-                            }
-                        }
-                        guard.clear_ready();
-                        if eof {
-                            break;
-                        }
-                    }
-                }
+
                 result = socket_listener.accept() => {
                     if let Ok((stream, _)) = result {
-                        let mfd = master_fd;
+                        let w = Arc::clone(&pty_writer);
+                        let alive = Arc::clone(&child_alive);
+                        let pid = child_pid;
                         tokio::spawn(async move {
-                            handle_socket_client(stream, mfd).await;
+                            handle_socket_client_pty(stream, w, alive, pid).await;
                         });
                     }
                 }
+
                 _ = socket_check_tick.tick() => {
                     if !std::path::Path::new(&socket_path).exists() {
                         cw_log!("[cw] socket file vanished, rebinding {}", socket_path);
@@ -434,106 +298,28 @@ fn run_relay(
             }
         }
 
-        drain_stdout_pending(
-            &stdout_async,
-            stdout_fd,
-            &mut stdout_pending,
-            std::time::Duration::from_secs(2),
-        )
-        .await;
+        if !child_exited {
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+            if let Ok(Some(status)) = child.try_wait() {
+                exit_code = status.exit_code() as i32;
+            }
+            child_alive.store(false, Ordering::SeqCst);
+        }
 
+        let _ = std::io::stdout().flush();
         bridge_state.shutdown().await;
         let _ = std::fs::remove_file(&socket_path);
 
-        if CHILD_EXITED.load(Ordering::SeqCst) {
-            CHILD_EXIT_CODE.load(Ordering::SeqCst)
-        } else {
-            let pid = CHILD_PID.load(Ordering::SeqCst);
-            if pid > 0 {
-                let _ = signal::kill(Pid::from_raw(pid), Signal::SIGTERM);
-                match waitpid(Pid::from_raw(pid), None) {
-                    Ok(WaitStatus::Exited(_, code)) => code,
-                    Ok(WaitStatus::Signaled(_, sig, _)) => 128 + sig as i32,
-                    _ => 1,
-                }
-            } else {
-                1
-            }
-        }
+        exit_code
     })
 }
 
-async fn drain_master(
-    master_fd_async: &tokio::io::unix::AsyncFd<RawFd>,
-    stdout_async: &tokio::io::unix::AsyncFd<RawFd>,
-    stdout_fd: RawFd,
-    pending: &mut Vec<u8>,
-    buf: &mut [u8],
+async fn handle_socket_client_pty(
+    stream: tokio::net::UnixStream,
+    pty_writer: Arc<Mutex<Box<dyn Write + Send>>>,
+    child_alive: Arc<AtomicBool>,
+    child_pid: u32,
 ) {
-    let fd = *master_fd_async.get_ref();
-    for _ in 0..100 {
-        tokio::select! {
-            biased;
-            w = stdout_async.writable(), if !pending.is_empty() => {
-                if let Ok(mut guard) = w {
-                    flush_stdout_nonblock(stdout_fd, pending);
-                    if !pending.is_empty() {
-                        guard.clear_ready();
-                    }
-                }
-            }
-            r = tokio::time::timeout(
-                std::time::Duration::from_millis(50),
-                master_fd_async.readable(),
-            ) => {
-                match r {
-                    Ok(Ok(mut guard)) => {
-                        let mut saw_eof = false;
-                        loop {
-                            match read(fd, buf) {
-                                Ok(0) => {
-                                    saw_eof = true;
-                                    break;
-                                }
-                                Ok(n) => {
-                                    pending.extend_from_slice(&buf[..n]);
-                                    flush_stdout_nonblock(stdout_fd, pending);
-                                }
-                                Err(Errno::EAGAIN) => break,
-                                Err(Errno::EIO) => break,
-                                Err(_) => {
-                                    saw_eof = true;
-                                    break;
-                                }
-                            }
-                        }
-                        guard.clear_ready();
-                        if saw_eof {
-                            drain_stdout_pending(
-                                stdout_async,
-                                stdout_fd,
-                                pending,
-                                std::time::Duration::from_secs(2),
-                            )
-                            .await;
-                            return;
-                        }
-                    }
-                    _ => break,
-                }
-            }
-        }
-    }
-    drain_stdout_pending(
-        stdout_async,
-        stdout_fd,
-        pending,
-        std::time::Duration::from_secs(2),
-    )
-    .await;
-}
-
-async fn handle_socket_client(stream: tokio::net::UnixStream, master_fd: RawFd) {
     use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 
     let (reader, mut writer) = stream.into_split();
@@ -558,8 +344,8 @@ async fn handle_socket_client(stream: tokio::net::UnixStream, master_fd: RawFd) 
                     .get("text")
                     .and_then(|v| v.as_str())
                     .unwrap_or("");
-                let fd = unsafe { borrow_fd(master_fd) };
-                match write(fd, text.as_bytes()) {
+                let result = pty_writer.lock().unwrap().write_all(text.as_bytes());
+                match result {
                     Ok(_) => {
                         let _ = writer.write_all(b"{\"ok\":true}\n").await;
                     }
@@ -570,10 +356,9 @@ async fn handle_socket_client(stream: tokio::net::UnixStream, master_fd: RawFd) 
                 }
             }
             "status" => {
-                let pid = CHILD_PID.load(Ordering::SeqCst);
-                let alive = !CHILD_EXITED.load(Ordering::SeqCst);
+                let alive = child_alive.load(Ordering::SeqCst);
                 let resp =
-                    format!("{{\"ok\":true,\"alive\":{},\"pid\":{}}}\n", alive, pid);
+                    format!("{{\"ok\":true,\"alive\":{},\"pid\":{}}}\n", alive, child_pid);
                 let _ = writer.write_all(resp.as_bytes()).await;
             }
             _ => {
