@@ -21,7 +21,7 @@
 | 偏好作用域 | **B**：Bridge / 桌面端 **全局** `ingestPreference` |
 | 双源时行为 | **A**：**严格互斥**——仅首选路径写入 SSE 叙事；另一路 HTTP 仍正常响应 Claude，但 **不**向 SSE 推送叙事类事件 |
 | `settings.json` | **B**：切换偏好 **仅改 Bridge 内部配置**，**不**自动安装/卸载 CW 合并的 HTTP hooks |
-| 单源时 | 仅一条路径有数据时 **始终采纳该路径**，避免「选了 Hooks 但未装 hooks + 只用 `cw`」导致空白 |
+| 单源时 | **叙事能力** 上仅一侧成立时（见 §3.1「单源」定义）**始终采纳该侧**，忽略偏好；避免「未装 hooks 仅 `cw`」等场景被错误抑制 |
 | 权限 | **`PermissionRequest` 不参与互斥**——完整走现有 `permission-request` + 阻塞响应流程 |
 | iOS | Hooks 模式下 **必须** 完成数据契约对齐与 **阶段化卡片 UI**（见第 6、7 节） |
 | 默认值 | 未持久化或新装：**`ingestPreference = pty`** |
@@ -45,9 +45,10 @@
 - **PTY 路径可用**：`SessionSlot` 上 **`pty.is_some()`** 或 **`cw.is_some()`**；**`cw_detached_at_ms` 仅表示 socket 断开、槽位仍为 hook 解析服务**——实现时需明确：**detached 后是否仍视 PTY 侧为「活跃双源之一」**（建议：**无活跃 `cw` socket 且无新 PTY 写入时不算 PTY 源占先**，避免误判；具体以代码注释与单测锁死）。
 - **Hooks 路径可用**：检测到 CW 合并的 HTTP hooks 已存在于 `settings.json`（与现有 `get_hooks_status` 一致）。
 
-**双源**：上述两路对该会话 **在叙事上同时可能产生活动**（例如已装 hooks 且在用 `cw`）。此时按 **`ingestPreference`** 只放行 **首选来源** 的叙事事件。
+**单源（能力语义）**：**并非**（PTY 路径可用 **且** Hooks 已安装）→ 叙事上只有一侧可能成立 → **忽略 `ingestPreference`**，凡该侧产生的叙事事件一律放行。  
+与「某一时刻只有一侧在出流量」不同：若 **双能力** 成立，即使暂时只有 PTY 在推流、偏好为 Hooks，仍按 **严格互斥** 抑制 PTY 叙事 SSE（时间线可能短暂稀疏，属已确认的 trade-off；若产品后续要改为「按活跃源 fallback」，需另开变更）。
 
-**单源**：仅一路可用 → **忽略偏好**，放行唯一来源，避免空白时间线。
+**双源（能力语义）**：PTY 路径可用 **且** Hooks 已安装 → 按 **`ingestPreference`** 对叙事类事件做来源过滤。
 
 ### 3.2 叙事类事件范围（参与互斥）
 
