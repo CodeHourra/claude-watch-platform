@@ -4,7 +4,7 @@
 
 **Goal:** 在 Mac Bridge 实现 `ingestPreference`（`pty` | `hooks`）持久化与托盘切换；在 **双能力**（会话 PTY/`cw` 可用且已安装 CW HTTP hooks）时对叙事类 SSE 按偏好 **严格互斥**；`PermissionRequest` 不变；iOS 在 Hooks 模式下按阶段化卡片渲染；对齐 `pty-raw` / `pty-output` 与可选 hook 负载规范化。
 
-**Architecture:** 新增 `ingest_router`（或 `BridgeInner` 方法），在一切叙事类 `sse.push` 前调用；依据 **能力语义** 的单源/双源（见 spec §3.1）与 `ingestPreference` 判定。`session` 类 SSE 建议 **始终放行**（会话生命周期，非 Hooks/PTY 重复叙事）。配置持久化用 tauri store 或应用目录 JSON。
+**Architecture:** 新增 `ingest_router`（或 `BridgeInner` 方法），在 **叙事互斥列表** 内的 `sse.push` 前调用；依据 **能力语义** 的单源/双源（见 spec §3.1）与 `ingestPreference` 判定。spec §3.2「叙事类」采用 **列举 + 与时间线重复相关** 的解释；**`session` 生命周期事件不视为与 Hooks/PTY 重复的叙事**，**始终 `sse.push`，不经过互斥 gate**。**`permission-request` 全流程永不经过叙事 gate**（与 spec §2/§3.2 一致）。配置持久化用 tauri store 或应用目录 JSON；若新增 Tauri 插件或 IPC，需同步 **`Cargo.toml`、`tauri.conf.json`、capabilities**（如 `capabilities/default.json`）。
 
 **Tech Stack:** Rust (Tauri/axum)、Swift/SwiftUI（`claude-watch` iOS）、现有 `hooks::get_hooks_status`。
 
@@ -88,7 +88,7 @@ pub fn narrative_sse_allowed(
 ```
 
 - [ ] **Step 1:** 编写表驱动测试：双源×偏好×来源；单源（`!pty || !hooks`）恒 `true`。
-- [ ] **Step 2:** `cargo test -p <bridge-package> ingest_router` 直至通过。
+- [ ] **Step 2:** 在 `apps/bridge/src-tauri` 执行 `cargo test ingest_router`（或 `cargo test` 加过滤）直至通过。
 - [ ] **Step 3:** Commit。
 
 ---
@@ -121,7 +121,7 @@ pub fn narrative_sse_allowed(
 ### Task 5: HTTP `GET /status` 扩展
 
 **Files:**
-- Modify: `apps/bridge/src-tauri/src/server.rs` — `handle_status` 的 `json!` 增加 `ingestPreference`（字符串 `"pty"`/`hooks"`）、可选 `hooksInstalled`（调用 `hooks::get_hooks_status`）
+- Modify: `apps/bridge/src-tauri/src/server.rs` — `handle_status` 的 `json!` 增加 `ingestPreference`（字符串 `"pty"`/`hooks"`）、可选 `hooksInstalled`（调用 `hooks::get_hooks_status`）、可选 **`degradedReason`**（与 spec §4 一致：例如 `ingestPreference == hooks` 且未检测到已安装 CW hooks 时给弱提示字符串；若本迭代刻意省略，在计划脚注写明「延后」）。
 
 - [ ] **Step 1:** `curl -s http://127.0.0.1:<port>/status | jq .ingestPreference`
 - [ ] **Step 2:** Commit。
@@ -140,9 +140,9 @@ pub fn narrative_sse_allowed(
 3. `hooks_installed`：`get_hooks_status(inner.bound_port)` 或等价。
 4. 若 `!narrative_sse_allowed(..., Hook)` → **不** `sse.push`，仍返回现有 JSON 响应。
 
-**勿修改** `handle_hook_permission` 的 SSE 与 pending 逻辑。
+**勿修改** `handle_hook_permission` 的 SSE 与 pending 逻辑；**`handle_hook_permission` 不得调用叙事互斥 gate**。
 
-- [ ] **Step 1:** 集成后双源场景手动测：偏好 PTY 时 `tool-output` 不进 SSE（可用测试 SSE 客户端或单元集成）。
+- [ ] **Step 1:** 集成后双源场景手动测：偏好 PTY 时 `tool-output` 不进 SSE（可用测试 SSE 客户端或可选自动化断言双源不重复）。
 - [ ] **Step 2:** Commit。
 
 ---
@@ -164,7 +164,7 @@ pub fn narrative_sse_allowed(
 **Files:**
 - Modify: `apps/bridge/src-tauri/src/sessions.rs`（若存在 `pty-output` 类）、`cw_routes.rs`
 
-- [ ] **Step 1:** 确认除 `pty-raw`、hook 叙事外是否还有 PTY 叙事 SSE；若有则同样 gate。`session` / `error`（spawn 失败）与 spec 对齐：**`session` 建议始终 push**；spawn `error` 可视为系统错误或与产品确认后 gate。
+- [ ] **Step 1:** 确认除 `pty-raw`、hook 叙事外是否还有 PTY 叙事 SSE；若有则同样 gate。**`session` 事件永不经过叙事 gate**。spawn 失败等 `error` 是否与互斥列表一致：若属系统级非重复叙事，建议 **不 gate**（与 Task 6 叙事列表对齐）。
 
 - [ ] **Step 2:** Commit。
 
@@ -194,6 +194,8 @@ pub fn narrative_sse_allowed(
 ---
 
 ### Task 11: iOS — Hooks 模式卡片时间线
+
+**依赖：** 优先完成 **Task 9**（规范化字段），再实现本任务，避免 iOS 侧重复解析易变的原始 Claude 负载。
 
 **Files:**
 - Modify: `RelayService.swift` — `ingestPreference == hooks` 时，`tool-output` 走新解析路径：按 `hookPhase` 生成 `TimelineItem`（枚举：preTool / postTool / milestone / error）
@@ -236,11 +238,11 @@ pub fn narrative_sse_allowed(
 ## 验证命令摘要
 
 ```bash
-# Bridge
+# Bridge（在 src-tauri 包目录执行；包名 bridge，通常无需 -p）
 cd /Users/steve/Codes/xcode/claude-watch-platform/apps/bridge/src-tauri && cargo test
 
-# iOS（若用 xcodebuild）
-xcodebuild -scheme "ClaudeWatch iOS" -destination 'platform=iOS Simulator,name=iPhone 16' build
+# iOS（仓库 claude-watch 根目录；scheme 为 ClaudeWatch）
+cd /Users/steve/Codes/xcode/claude-watch && xcodebuild -project ios/ClaudeWatch/ClaudeWatch.xcodeproj -scheme ClaudeWatch -destination 'platform=iOS Simulator,name=iPhone 16' build
 ```
 
 ---
