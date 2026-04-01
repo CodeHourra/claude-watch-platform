@@ -23,7 +23,7 @@ export function ChatInput({ sessionId, disabled, waitingRef }: ChatInputProps) {
   const [text, setText] = useState('')
   const [inputState, setInputState] = useState<InputState>(disabled ? 'disabled' : 'idle')
   const inputRef = useRef<TextInput>(null)
-  const timeoutRef = useRef<ReturnType<typeof setTimeout>>()
+  const timeoutRef = useRef<ReturnType<typeof setTimeout>>(undefined)
   const pulseAnim = useRef(new Animated.Value(0.3)).current
 
   useEffect(() => {
