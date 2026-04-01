@@ -61,6 +61,8 @@ Bridge 直接 spawn 的 session（PTY 在 Bridge 进程内），其 PTY 读取�
 | `get_screen_snapshot()` | pull 走环形缓冲 |
 | `flush_loop` 中的 vt100 diff 逻辑 | ingest 时直接推 SSE |
 | `vt100` crate 依赖 | 从 Cargo.toml 移除 |
+| `claude_monitor.rs`（JSONL watcher） | 其输出（`chat-*` 事件）已全部删除，无消费者；如已实现则移除，如未实现则跳过 |
+| `chat-*` SSE 事件类型（`chat-message`, `chat-thinking`, `chat-tool-call`, `chat-tool-result`, `chat-progress`） | xterm.js 直接渲染终端输出，不再需要结构化消息 |
 
 ### 1.2 新增 PtyRingBuffer
 
