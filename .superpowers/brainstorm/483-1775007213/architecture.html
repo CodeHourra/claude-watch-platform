@@ -1,0 +1,103 @@
+<h2>架构总览：优化后的数据流</h2>
+<p class="subtitle">对比当前架构和优化后架构的数据流向</p>
+
+<div class="section">
+  <h3>当前架构（Before）</h3>
+  <div class="mockup">
+    <div class="mockup-header">Current Data Flow</div>
+    <div class="mockup-body" style="font-family:monospace;font-size:12px;line-height:1.8;color:#d4d4d8;">
+      <div style="display:flex;flex-direction:column;gap:4px;">
+        <div style="display:flex;align-items:center;gap:6px;">
+          <span style="background:#3b82f6;color:#fff;padding:2px 8px;border-radius:4px;font-size:11px;">Claude CLI</span>
+          <span style="color:#71717a;">→ PTY raw bytes →</span>
+          <span style="background:#8b5cf6;color:#fff;padding:2px 8px;border-radius:4px;font-size:11px;">cw (nix fork/exec)</span>
+        </div>
+        <div style="padding-left:24px;color:#71717a;">↓ POST /cw/pty (4B framed)</div>
+        <div style="display:flex;align-items:center;gap:6px;padding-left:24px;">
+          <span style="background:#f97316;color:#fff;padding:2px 8px;border-radius:4px;font-size:11px;">Bridge</span>
+          <span style="color:#fbbf24;font-size:10px;background:#422006;padding:1px 6px;border-radius:3px;">vt100 解析器</span>
+          <span style="color:#71717a;">→ 干净文本行 →</span>
+          <span style="color:#fbbf24;font-size:10px;background:#422006;padding:1px 6px;border-radius:3px;">SSE "pty-output"</span>
+        </div>
+        <div style="padding-left:24px;color:#71717a;">↓ SSE text</div>
+        <div style="display:flex;align-items:center;gap:6px;padding-left:24px;">
+          <span style="background:#22c55e;color:#fff;padding:2px 8px;border-radius:4px;font-size:11px;">iOS RN</span>
+          <span style="color:#fbbf24;font-size:10px;background:#422006;padding:1px 6px;border-radius:3px;">stripTerminalEscapes()</span>
+          <span style="color:#71717a;">→</span>
+          <span style="color:#ef4444;font-size:10px;background:#450a0a;padding:1px 6px;border-radius:3px;">FlashList 纯文本</span>
+        </div>
+      </div>
+      <div style="margin-top:12px;color:#71717a;font-size:11px;">
+        ⚠️ 三层处理（vt100→strip ANSI→plain text），丢失颜色/光标/滚动信息
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="section">
+  <h3>优化后架构（After）</h3>
+  <div class="mockup">
+    <div class="mockup-header">New Data Flow — RN Relay + xterm.js</div>
+    <div class="mockup-body" style="font-family:monospace;font-size:12px;line-height:1.8;color:#d4d4d8;">
+      <div style="display:flex;flex-direction:column;gap:4px;">
+        <div style="display:flex;align-items:center;gap:6px;">
+          <span style="background:#3b82f6;color:#fff;padding:2px 8px;border-radius:4px;font-size:11px;">Claude CLI</span>
+          <span style="color:#71717a;">→ PTY raw bytes →</span>
+          <span style="background:#8b5cf6;color:#fff;padding:2px 8px;border-radius:4px;font-size:11px;">cw (portable-pty)</span>
+        </div>
+        <div style="padding-left:24px;color:#71717a;">↓ POST /cw/pty (4B framed)</div>
+        <div style="display:flex;align-items:center;gap:6px;padding-left:24px;">
+          <span style="background:#f97316;color:#fff;padding:2px 8px;border-radius:4px;font-size:11px;">Bridge</span>
+          <span style="color:#4ade80;font-size:10px;background:#052e16;padding:1px 6px;border-radius:3px;">环形缓冲 256KB</span>
+          <span style="color:#71717a;">→</span>
+          <span style="color:#4ade80;font-size:10px;background:#052e16;padding:1px 6px;border-radius:3px;">SSE "pty-raw" (base64)</span>
+        </div>
+        <div style="padding-left:24px;color:#71717a;">↓ SSE base64 chunks</div>
+        <div style="display:flex;align-items:center;gap:6px;padding-left:24px;">
+          <span style="background:#22c55e;color:#fff;padding:2px 8px;border-radius:4px;font-size:11px;">iOS RN</span>
+          <span style="color:#71717a;">→ postMessage(base64) →</span>
+          <span style="background:#06b6d4;color:#fff;padding:2px 8px;border-radius:4px;font-size:11px;">WebView</span>
+          <span style="color:#71717a;">→</span>
+          <span style="color:#4ade80;font-size:10px;background:#052e16;padding:1px 6px;border-radius:3px;">xterm.js.write()</span>
+        </div>
+      </div>
+      <div style="margin-top:16px;border-top:1px solid #27272a;padding-top:12px;">
+        <div style="color:#fafafa;font-size:11px;font-weight:600;margin-bottom:6px;">推拉结合：</div>
+        <div style="display:flex;gap:16px;">
+          <div style="flex:1;background:#1a1a2e;border-radius:6px;padding:8px;">
+            <div style="color:#818cf8;font-size:10px;font-weight:700;margin-bottom:4px;">PULL（初始化/重连）</div>
+            <div style="color:#a1a1aa;font-size:10px;">GET /session/{id}/pty-buffer<br>→ 256KB 环形缓冲 base64<br>→ xterm.js 回放恢复</div>
+          </div>
+          <div style="flex:1;background:#1a2e1a;border-radius:6px;padding:8px;">
+            <div style="color:#4ade80;font-size:10px;font-weight:700;margin-bottom:4px;">PUSH（实时）</div>
+            <div style="color:#a1a1aa;font-size:10px;">SSE "pty-raw" 事件<br>→ base64 增量块<br>→ xterm.js 实时渲染</div>
+          </div>
+        </div>
+      </div>
+      <div style="margin-top:12px;color:#4ade80;font-size:11px;">
+        ✅ 零中间处理，原始字节直达 xterm.js，完整保留颜色/光标/滚动
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="section">
+  <h3>输入路径（iOS → PTY）</h3>
+  <div class="mockup">
+    <div class="mockup-header">Command Input Flow</div>
+    <div class="mockup-body" style="font-family:monospace;font-size:12px;line-height:1.8;color:#d4d4d8;">
+      <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+        <span style="background:#22c55e;color:#fff;padding:2px 8px;border-radius:4px;font-size:11px;">输入栏</span>
+        <span style="color:#71717a;">→ sendCommand() →</span>
+        <span style="background:#f97316;color:#fff;padding:2px 8px;border-radius:4px;font-size:11px;">Bridge POST /command</span>
+        <span style="color:#71717a;">→ Unix socket →</span>
+        <span style="background:#8b5cf6;color:#fff;padding:2px 8px;border-radius:4px;font-size:11px;">cw</span>
+        <span style="color:#71717a;">→ PTY stdin →</span>
+        <span style="background:#3b82f6;color:#fff;padding:2px 8px;border-radius:4px;font-size:11px;">Claude</span>
+      </div>
+      <div style="margin-top:8px;color:#71717a;font-size:11px;">
+        输入路径不变（复用现有 bridgeService.sendCommand），仅增加等待动画状态管理
+      </div>
+    </div>
+  </div>
+</div>

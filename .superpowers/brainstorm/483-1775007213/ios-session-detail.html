@@ -1,0 +1,127 @@
+<h2>iOS Session 详情页改造</h2>
+<p class="subtitle">从双模式（Terminal/Chat Tab）简化为全屏 xterm.js 终端 + 底部输入栏</p>
+
+<div class="split">
+  <div class="mockup">
+    <div class="mockup-header">Before（当前）</div>
+    <div class="mockup-body" style="padding:0;overflow:hidden;">
+      <div style="background:#0c0c0f;font-family:system-ui;color:#fafafa;min-height:480px;display:flex;flex-direction:column;">
+        <!-- Header -->
+        <div style="display:flex;align-items:center;padding:10px 12px;gap:8px;border-bottom:1px solid #27272a;">
+          <span style="color:#f97316;font-size:20px;">‹</span>
+          <span style="background:#f9731620;color:#f97316;width:24px;height:24px;border-radius:6px;display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:700;">C</span>
+          <div style="flex:1;">
+            <div style="font-size:13px;font-weight:600;">Claude · project-a</div>
+            <div style="font-size:9px;color:#71717a;font-family:monospace;">/Users/steve/project-a</div>
+          </div>
+          <span style="background:#166534;color:#4ade80;padding:2px 8px;border-radius:10px;font-size:9px;font-weight:700;">RUNNING</span>
+        </div>
+        <!-- Tab Bar -->
+        <div style="display:flex;border-bottom:1px solid #27272a;">
+          <div style="flex:1;text-align:center;padding:8px;color:#52525b;font-size:12px;font-weight:600;">Terminal</div>
+          <div style="flex:1;text-align:center;padding:8px;color:#fafafa;font-size:12px;font-weight:600;border-bottom:2px solid #f97316;">Chat</div>
+        </div>
+        <!-- Chat Content -->
+        <div style="flex:1;padding:12px;font-size:12px;overflow:hidden;">
+          <div style="background:#1e3a5f;border-radius:12px 12px 4px 12px;padding:8px 12px;margin-left:auto;max-width:75%;margin-bottom:8px;color:#93c5fd;">fix the login bug</div>
+          <div style="background:#27272a;border-radius:4px 12px 12px 12px;padding:8px 12px;max-width:85%;margin-bottom:8px;">
+            <div style="color:#a1a1aa;font-style:italic;font-size:11px;">💭 Thinking... (折叠)</div>
+          </div>
+          <div style="background:#27272a;border-radius:4px 12px 12px 12px;padding:8px 12px;max-width:85%;margin-bottom:8px;color:#d4d4d8;">
+            I'll fix the login bug by updating the auth handler...
+          </div>
+          <div style="background:#422006;border:1px solid #f9731644;border-radius:8px;padding:8px 12px;max-width:85%;margin-bottom:8px;">
+            <div style="color:#f97316;font-size:10px;font-weight:600;">🔧 edit_file</div>
+            <div style="color:#a1a1aa;font-size:10px;">src/auth.ts</div>
+          </div>
+        </div>
+        <!-- Input -->
+        <div style="padding:8px 12px;border-top:1px solid #27272a;">
+          <div style="display:flex;gap:8px;">
+            <div style="flex:1;background:#27272a;border-radius:8px;padding:8px 12px;color:#71717a;font-size:12px;">Message Claude...</div>
+            <div style="background:#f97316;width:32px;height:32px;border-radius:8px;display:flex;align-items:center;justify-content:center;color:#fff;font-size:14px;">➤</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="mockup">
+    <div class="mockup-header">After（xterm.js 全屏终端）</div>
+    <div class="mockup-body" style="padding:0;overflow:hidden;">
+      <div style="background:#0c0c0f;font-family:system-ui;color:#fafafa;min-height:480px;display:flex;flex-direction:column;">
+        <!-- Header (simplified) -->
+        <div style="display:flex;align-items:center;padding:10px 12px;gap:8px;border-bottom:1px solid #27272a;">
+          <span style="color:#f97316;font-size:20px;">‹</span>
+          <span style="background:#f9731620;color:#f97316;width:24px;height:24px;border-radius:6px;display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:700;">C</span>
+          <div style="flex:1;">
+            <div style="font-size:13px;font-weight:600;">Claude · project-a</div>
+            <div style="font-size:9px;color:#71717a;font-family:monospace;">/Users/steve/project-a</div>
+          </div>
+          <span style="background:#166534;color:#4ade80;padding:2px 8px;border-radius:10px;font-size:9px;font-weight:700;">RUNNING</span>
+        </div>
+        <!-- NO Tab Bar -->
+        <!-- xterm.js Terminal Area -->
+        <div style="flex:1;background:#1a1a2e;font-family:'Menlo','SF Mono',monospace;font-size:11px;line-height:1.5;padding:8px;overflow:hidden;">
+          <div style="color:#4ade80;">╭─────────────────────────────────────╮</div>
+          <div style="color:#4ade80;">│ ✻ <span style="color:#fafafa;">Claude Code</span>         <span style="color:#71717a;">project-a</span>  │</div>
+          <div style="color:#4ade80;">╰─────────────────────────────────────╯</div>
+          <div style="margin-top:4px;"></div>
+          <div><span style="color:#f97316;">❯</span> <span style="color:#fafafa;">fix the login bug</span></div>
+          <div style="margin-top:4px;"></div>
+          <div><span style="color:#71717a;">⏵ </span><span style="color:#a78bfa;">Thinking...</span></div>
+          <div style="margin-top:4px;"></div>
+          <div style="color:#d4d4d8;">I'll fix the login bug by updating the</div>
+          <div style="color:#d4d4d8;">auth handler in src/auth.ts.</div>
+          <div style="margin-top:4px;"></div>
+          <div><span style="color:#f97316;">  Edit</span> <span style="color:#71717a;">src/auth.ts</span></div>
+          <div style="color:#4ade80;">    + validateToken(token: string) {</div>
+          <div style="color:#ef4444;">    - if (token) {</div>
+          <div style="color:#4ade80;">    + if (token && !isExpired(token)) {</div>
+          <div style="margin-top:4px;"></div>
+          <div><span style="color:#fbbf24;">⎿</span> <span style="color:#fafafa;background:#27272a;padding:1px 6px;border-radius:3px;">Yes</span> <span style="color:#71717a;"> No  Explain</span></div>
+          <div style="margin-top:8px;"></div>
+          <div style="color:#71717a;"><span style="animation:blink 1s infinite;">▊</span></div>
+        </div>
+        <!-- Input Bar -->
+        <div style="padding:8px 12px;border-top:1px solid #27272a;background:#0c0c0f;">
+          <div style="display:flex;gap:8px;align-items:center;">
+            <div style="flex:1;background:#27272a;border-radius:8px;padding:8px 12px;color:#71717a;font-size:12px;">Message Claude...</div>
+            <div style="background:#f97316;width:32px;height:32px;border-radius:8px;display:flex;align-items:center;justify-content:center;color:#fff;font-size:14px;">➤</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<style>
+@keyframes blink {
+  0%, 49% { opacity: 1; }
+  50%, 100% { opacity: 0; }
+}
+</style>
+
+<div class="section" style="margin-top:24px;">
+  <h3>关键差异</h3>
+  <div class="pros-cons">
+    <div class="pros">
+      <h4>After 优势</h4>
+      <ul>
+        <li>所见即所得 — 和 Mac 终端完全一致</li>
+        <li>Claude 的颜色、diff 高亮、框线完整保留</li>
+        <li>权限审批按钮也能看到原生终端样式</li>
+        <li>去掉 Tab 切换，交互更直接</li>
+        <li>删除 5+ 个 RN 组件，代码量减少</li>
+      </ul>
+    </div>
+    <div class="cons">
+      <h4>Trade-off</h4>
+      <ul>
+        <li>丢失结构化 Chat 气泡（thinking 折叠、tool-call 卡片）</li>
+        <li>WebView 渲染性能需关注（xterm.js 自身优化良好）</li>
+        <li>终端内容不可选择复制（RN WebView 限制）</li>
+      </ul>
+    </div>
+  </div>
+</div>

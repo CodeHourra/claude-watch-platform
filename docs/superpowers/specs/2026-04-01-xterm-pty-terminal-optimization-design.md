@@ -43,6 +43,10 @@ iOS 输入栏 → bridgeService.sendCommand()
 → Bridge POST /command → Unix socket → cw → PTY stdin → Claude
 ```
 
+### Bridge-spawn session 路径
+
+Bridge 直接 spawn 的 session（PTY 在 Bridge 进程内），其 PTY 读取同样调用 `ingest()` 写入 `PtyRingBuffer` 并推 `pty-raw` SSE。两种 session 来源共享同一条渲染路径，iOS 端无需区分。
+
 ## 组件 1：Bridge 端改造
 
 ### 1.1 删除项
@@ -84,14 +88,15 @@ pub struct PtyRingBuffer {
 ```rust
 pub async fn ingest(bridge: &Arc<BridgeState>, session_id: Uuid, chunk: &[u8]) {
     if chunk.is_empty() { return; }
-    let offset = {
+    let start_offset = {
         let mut inner = bridge.inner.write().await;
         let ring = inner.pty_buffers.entry(session_id).or_insert_with(PtyRingBuffer::new);
+        let before = ring.total_written;
         ring.write(chunk);
-        ring.total_written
+        before  // 写入前的偏移，用于 iOS 端衔接判断
     };
     let b64 = base64::engine::general_purpose::STANDARD.encode(chunk);
-    bridge.sse.push("pty-raw", json!({ "b": b64, "off": offset }), Some(session_id));
+    bridge.sse.push("pty-raw", json!({ "b": b64, "off": start_offset }), Some(session_id));
 }
 
 pub async fn get_buffer(bridge: &Arc<BridgeState>, session_id: Uuid) -> Option<(Vec<u8>, u64)> {
@@ -316,11 +321,18 @@ case 'pty-raw': {
 // 'pty-output', 'pty-sync'
 // 'chat-message', 'chat-thinking', 'chat-tool-call', 'chat-tool-result', 'chat-progress'
 
-// 保留不变
-// 'session', 'permission-request', 'permission-cleared', 'task-complete', 'stop', 'error'
+// 保留不变（移除 appendLine 调用，仅保留核心逻辑）
+// 'session' → upsertSession / setActivity
+// 'permission-request' → approvals.addApproval()（不再 appendLine）
+// 'permission-cleared' → approvals.clearApproval()
+// 'task-complete' → scheduleNotification()（不再 appendLine）
+// 'stop' → setActivity('idle')（不再 appendLine）
+// 'error' → console.warn（不再 appendLine）
 ```
 
 `emitPtyRaw` 通过 EventEmitter 或 Zustand 通知当前 Session 页的 WebView。
+
+Bridge 侧 `/hooks/*` 路由保留不变，作为 `permission-request`、`task-complete`、`stop` 等事件的来源。
 
 ### 3.6 sessionStore 精简
 
@@ -362,9 +374,12 @@ SSE `pty-raw` 事件持续到达：
 { "b": "<base64 chunk>", "off": 102400 }
 ```
 
-- `off == lastOffset` → 正常衔接，write 到 xterm.js，更新 lastOffset
+- `off == lastOffset` → 正常衔接，write 到 xterm.js，`lastOffset += len(decode(b))`
 - `off > lastOffset` → 有间隙（丢了数据），重新 pull pty-buffer
 - `off < lastOffset` → 重复，丢弃
+
+`off` 是该块写入前的 `total_written` 值。Pull 返回的 `offset` 是写入后的 `total_written`。
+因此 Pull 后 `lastOffset = offset`，紧接着的 SSE `off` 正好等于 `lastOffset`，无缝衔接。
 
 ### 生命周期
 

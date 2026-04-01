@@ -1,0 +1,72 @@
+<h2>iOS 端发送指令后的等待动画</h2>
+<p class="subtitle">用户在输入栏发送消息 → Bridge 转发到 PTY → 等待 Claude 响应。这个过程中终端区域如何展示？</p>
+
+<div class="options">
+  <div class="option" data-choice="a" onclick="toggleSelect(this)">
+    <div class="letter">A</div>
+    <div class="content">
+      <h3>输入栏内联等待</h3>
+      <p>发送后输入栏变为进度条/脉冲动画，终端区域不遮挡。用户仍可滚动查看终端历史。输入栏禁用直到收到响应。</p>
+      <div style="margin-top:12px;background:#18181b;border-radius:12px;padding:16px;font-family:monospace;font-size:13px;">
+        <div style="color:#a1a1aa;margin-bottom:12px;">
+          <span style="color:#4ade80;">❯</span> Claude is thinking...<br>
+          <span style="color:#71717a;">$ fix the login bug</span>
+        </div>
+        <div style="display:flex;align-items:center;gap:8px;background:#27272a;border-radius:8px;padding:10px 14px;">
+          <div style="display:flex;gap:4px;">
+            <span style="width:6px;height:6px;border-radius:50%;background:#f97316;animation:pulse 1.5s infinite;"></span>
+            <span style="width:6px;height:6px;border-radius:50%;background:#f97316;animation:pulse 1.5s infinite 0.3s;opacity:0.6;"></span>
+            <span style="width:6px;height:6px;border-radius:50%;background:#f97316;animation:pulse 1.5s infinite 0.6s;opacity:0.3;"></span>
+          </div>
+          <span style="color:#71717a;font-size:12px;">Sending to Claude...</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="option" data-choice="b" onclick="toggleSelect(this)">
+    <div class="letter">B</div>
+    <div class="content">
+      <h3>终端底部浮动指示器</h3>
+      <p>终端上方出现一个小型浮动条，显示"已发送 → 等待响应"的状态流转。不遮挡终端内容，类似 Toast 通知。</p>
+      <div style="margin-top:12px;background:#18181b;border-radius:12px;padding:16px;font-family:monospace;font-size:13px;position:relative;">
+        <div style="color:#a1a1aa;margin-bottom:40px;">
+          <span style="color:#4ade80;">❯</span> previous output...<br>
+          <span style="color:#71717a;">some terminal content here</span>
+        </div>
+        <div style="position:absolute;bottom:12px;left:50%;transform:translateX(-50%);background:linear-gradient(135deg,#f9731622,#f9731611);border:1px solid #f9731644;border-radius:20px;padding:6px 16px;display:flex;align-items:center;gap:8px;">
+          <div style="width:8px;height:8px;border-radius:50%;background:#f97316;box-shadow:0 0 8px #f97316;"></div>
+          <span style="color:#fbbf24;font-size:11px;font-weight:600;">fix the login bug</span>
+          <span style="color:#71717a;font-size:11px;">→ waiting...</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="option" data-choice="c" onclick="toggleSelect(this)">
+    <div class="letter">C</div>
+    <div class="content">
+      <h3>终端半透明遮罩 + 中央动画</h3>
+      <p>终端区域盖上半透明遮罩，中央显示加载动画和发送的消息内容。视觉冲击强，明确告知用户"正在处理中"。</p>
+      <div style="margin-top:12px;background:#18181b;border-radius:12px;padding:16px;font-family:monospace;font-size:13px;position:relative;">
+        <div style="color:#a1a1aa;opacity:0.3;">
+          <span style="color:#4ade80;">❯</span> previous output...<br>
+          <span style="color:#71717a;">some terminal content here</span><br>
+          <span style="color:#71717a;">more lines...</span>
+        </div>
+        <div style="position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;background:rgba(12,12,15,0.7);border-radius:12px;">
+          <div style="width:32px;height:32px;border:3px solid #f9731633;border-top-color:#f97316;border-radius:50%;margin-bottom:12px;"></div>
+          <span style="color:#fafafa;font-size:13px;font-weight:600;">Processing</span>
+          <span style="color:#71717a;font-size:11px;margin-top:4px;">"fix the login bug"</span>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<style>
+@keyframes pulse {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.4; transform: scale(0.8); }
+}
+</style>
