@@ -73,9 +73,6 @@ pub fn run() {
             let sep2 = PredefinedMenuItem::separator(app)?;
             let hooks_in = MenuItem::with_id(app, "hooks_in", "安装 Hooks", true, None::<&str>)?;
             let hooks_out = MenuItem::with_id(app, "hooks_out", "卸载 Hooks", true, None::<&str>)?;
-            let pref_pty = MenuItem::with_id(app, "pref_pty", "数据源偏好: PTY", true, None::<&str>)?;
-            let pref_hooks =
-                MenuItem::with_id(app, "pref_hooks", "数据源偏好: Hooks", true, None::<&str>)?;
             let sep3 = PredefinedMenuItem::separator(app)?;
             let quit = MenuItem::with_id(app, "quit", "退出 Bridge", true, None::<&str>)?;
             let menu = Menu::with_items(
@@ -88,8 +85,6 @@ pub fn run() {
                     &sep2,
                     &hooks_in,
                     &hooks_out,
-                    &pref_pty,
-                    &pref_hooks,
                     &sep3,
                     &quit,
                 ],
@@ -143,25 +138,6 @@ pub fn run() {
                             if let Err(e) = hooks::uninstall_hooks() {
                                 eprintln!("[bridge] 卸载 Hooks 失败: {}", e);
                             }
-                        }
-                        "pref_pty" => {
-                            let b = bridge_tray.clone();
-                            tauri::async_runtime::spawn(async move {
-                                if let Err(e) = commands::set_ingest_preference_inner(&b, "pty").await
-                                {
-                                    eprintln!("[bridge] 设置 ingest 偏好失败: {}", e);
-                                }
-                            });
-                        }
-                        "pref_hooks" => {
-                            let b = bridge_tray.clone();
-                            tauri::async_runtime::spawn(async move {
-                                if let Err(e) =
-                                    commands::set_ingest_preference_inner(&b, "hooks").await
-                                {
-                                    eprintln!("[bridge] 设置 ingest 偏好失败: {}", e);
-                                }
-                            });
                         }
                         "quit" => {
                             app.exit(0);

@@ -1,5 +1,7 @@
 import { emitPtyRaw } from '../../src/components/XTermWebView'
 import { useApprovalStore } from '../../src/stores/approvalStore'
+import { useConnectionStore } from '../../src/stores/connectionStore'
+import { useHookTimelineStore } from '../../src/stores/hookTimelineStore'
 import { useSessionStore } from '../../src/stores/sessionStore'
 import { routeEvent } from '../../src/services/eventRouter'
 
@@ -32,6 +34,8 @@ describe('eventRouter', () => {
     jest.clearAllMocks()
     useSessionStore.getState().reset()
     useApprovalStore.getState().reset()
+    useHookTimelineStore.getState().reset()
+    useConnectionStore.setState({ ingestPreference: 'pty' })
   })
 
   it('routeEvent SessionEvent(state=running) calls sessionStore.upsertSession', () => {
@@ -105,5 +109,31 @@ describe('eventRouter', () => {
     )
     const approval = addApproval.mock.calls[0][0]
     expect(approval.expiresAt - approval.receivedAt).toBe(9 * 60 * 1000)
+  })
+
+  it('ingestPreference hooks skips pty-raw', () => {
+    useConnectionStore.setState({ ingestPreference: 'hooks' })
+    routeEvent({
+      type: 'pty-raw',
+      sessionId: 's-pty',
+      b: 'aGVsbG8=',
+      off: 0,
+    })
+    expect(mockedEmitPtyRaw).not.toHaveBeenCalled()
+  })
+
+  it('ingestPreference hooks records tool-output in hook timeline', () => {
+    useConnectionStore.setState({ ingestPreference: 'hooks' })
+    routeEvent({
+      type: 'tool-output',
+      sessionId: 's1',
+      tool_use_id: 'tu-1',
+      tool_name: 'Read',
+      hookPhase: 'PreToolUse',
+      tool_input: { file_path: '/x' },
+    } as never)
+    const rows = useHookTimelineStore.getState().rowsBySession.s1
+    expect(rows?.length).toBe(1)
+    expect(rows?.[0].kind).toBe('tool')
   })
 })

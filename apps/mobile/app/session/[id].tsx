@@ -10,7 +10,9 @@ import {
 import { useLocalSearchParams, router } from 'expo-router'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useSessionStore } from '@/stores/sessionStore'
+import { useConnectionStore } from '@/stores/connectionStore'
 import { ApprovalSheet } from '@/components/ApprovalSheet'
+import { HookTimelinePanel } from '@/components/HookTimelinePanel'
 import { XTermWebView } from '@/components/XTermWebView'
 import { ChatInput } from '@/components/ChatInput'
 import type { AgentType, SessionActivity } from '@/types/session'
@@ -55,6 +57,7 @@ export default function SessionDetailScreen() {
   const session = useSessionStore(
     useCallback((s) => s.sessions.get(id ?? ''), [id]),
   )
+  const ingestPreference = useConnectionStore((s) => s.ingestPreference)
   const isEnded = session?.activity === 'ended'
   const waitingRef = useRef<{ clearWaiting: () => void } | null>(null)
 
@@ -94,10 +97,14 @@ export default function SessionDetailScreen() {
         <StatusBadge activity={session.activity} />
       </View>
 
-      <XTermWebView
-        sessionId={session.id}
-        onPtyRawReceived={() => waitingRef.current?.clearWaiting()}
-      />
+      {ingestPreference === 'hooks' ? (
+        <HookTimelinePanel sessionId={session.id} />
+      ) : (
+        <XTermWebView
+          sessionId={session.id}
+          onPtyRawReceived={() => waitingRef.current?.clearWaiting()}
+        />
+      )}
 
       <View style={{ paddingBottom: Math.max(insets.bottom, 8) }}>
         <ChatInput sessionId={session.id} disabled={isEnded} waitingRef={waitingRef} />

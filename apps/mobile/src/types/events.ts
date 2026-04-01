@@ -40,11 +40,36 @@ export interface TaskCompleteEvent {
 export interface StopEvent {
   type: 'stop'
   sessionId?: string
+  hook_event_name?: string
+  last_assistant_message?: string
+  message?: string
+  notification_type?: string
+  session_id?: string
+  cwd?: string
+  transcript_path?: string
+  stop_hook_active?: boolean
+  permission_mode?: string
+  [key: string]: unknown
+}
+
+export interface ToolOutputEvent {
+  type: 'tool-output'
+  sessionId?: string
+  hook_event_name?: string
+  hookPhase?: string
+  tool_name?: string
+  toolName?: string
+  tool_use_id?: string
+  tool_input?: unknown
+  tool_response?: unknown
+  source?: string
+  [key: string]: unknown
 }
 
 export interface ErrorEvent {
   type: 'error'
   error: string
+  sessionId?: string
 }
 
 export type BridgeEvent =
@@ -54,6 +79,7 @@ export type BridgeEvent =
   | PermissionClearedEvent
   | TaskCompleteEvent
   | StopEvent
+  | ToolOutputEvent
   | ErrorEvent
 
 export function parseSseData(eventType: string, data: string): BridgeEvent | null {

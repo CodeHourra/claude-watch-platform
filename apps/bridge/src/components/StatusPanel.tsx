@@ -1,7 +1,17 @@
 import type { AppStatus } from "../lib/tauri";
 import { shortBridgeId } from "../lib/format";
 
-export function StatusPanel({ status }: { status: AppStatus | null }) {
+type IngestPref = "pty" | "hooks";
+
+export function StatusPanel({
+  status,
+  busy,
+  onSetIngestPreference,
+}: {
+  status: AppStatus | null;
+  busy?: boolean;
+  onSetIngestPreference?: (value: IngestPref) => void | Promise<void>;
+}) {
   if (!status) {
     return (
       <div className="card">
@@ -29,12 +39,29 @@ export function StatusPanel({ status }: { status: AppStatus | null }) {
         <dd>{status.sseClients}</dd>
         <dt>待处理权限</dt>
         <dd>{status.pendingPermissions}</dd>
-        <dt>数据源偏好</dt>
-        <dd>
-          {status.ingestPreference === "hooks" ? "Hooks" : "PTY"}
+        <dt>数据源</dt>
+        <dd style={{ margin: 0 }}>
+          <div className="ingest-toggle" role="group" aria-label="数据源 PTY 或 Hooks">
+            <button
+              type="button"
+              className={`ingest-toggle-btn${status.ingestPreference === "pty" ? " active" : ""}`}
+              disabled={busy || !onSetIngestPreference}
+              onClick={() => void onSetIngestPreference?.("pty")}
+            >
+              PTY
+            </button>
+            <button
+              type="button"
+              className={`ingest-toggle-btn${status.ingestPreference === "hooks" ? " active" : ""}`}
+              disabled={busy || !onSetIngestPreference}
+              onClick={() => void onSetIngestPreference?.("hooks")}
+            >
+              Hooks
+            </button>
+          </div>
           {!status.hooksInstalled && status.ingestPreference === "hooks" && (
-            <span className="muted" style={{ marginLeft: 8 }}>
-              （Hooks 未安装）
+            <span className="muted" style={{ display: "block", marginTop: 6, fontSize: 12 }}>
+              Hooks 未安装，移动端可能收不到 Hook 事件
             </span>
           )}
         </dd>

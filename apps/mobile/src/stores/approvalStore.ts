@@ -7,6 +7,7 @@ interface ApprovalState {
   activeApprovalId: string | null
 
   addApproval: (approval: Approval) => void
+  focusApproval: (permissionId: string) => void
   respond: (permissionId: string, optionLabel: string, index: number) => Promise<void>
   clearApproval: (permissionId: string) => void
   expireStale: () => void
@@ -29,6 +30,13 @@ export const useApprovalStore = create<ApprovalState>()((set, get) => ({
       const updated = new Map(state.approvals)
       updated.set(approval.permissionId, approval)
       return { approvals: updated, activeApprovalId: approval.permissionId }
+    })
+  },
+
+  focusApproval: (permissionId) => {
+    set((state) => {
+      if (!state.approvals.has(permissionId)) return state
+      return { activeApprovalId: permissionId }
     })
   },
 

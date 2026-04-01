@@ -1,5 +1,7 @@
 import { syncSessionsFromBridge } from '@/services/sessionSync'
 import { useApprovalStore } from '@/stores/approvalStore'
+import { useConnectionStore } from '@/stores/connectionStore'
+import { useHookTimelineStore } from '@/stores/hookTimelineStore'
 import { useSessionStore } from '@/stores/sessionStore'
 import { emitPtyRaw } from '@/components/XTermWebView'
 import type { BridgeEvent } from '@/types/events'
@@ -62,6 +64,8 @@ function scheduleTaskCompleteNotification(summary?: string): void {
 export function routeEvent(event: BridgeEvent): void {
   const session = useSessionStore.getState()
   const approvals = useApprovalStore.getState()
+  const hooks = useHookTimelineStore.getState()
+  const ingest = useConnectionStore.getState().ingestPreference
 
   switch (event.type) {
     case 'session': {
@@ -86,6 +90,7 @@ export function routeEvent(event: BridgeEvent): void {
       break
     }
     case 'pty-raw': {
+      if (ingest === 'hooks') break
       const sid = targetSession(event.sessionId)
       emitPtyRaw(sid, event.b)
       break
@@ -105,23 +110,44 @@ export function routeEvent(event: BridgeEvent): void {
         receivedAt,
         expiresAt: receivedAt + ttlMs,
       })
+      if (ingest === 'hooks') {
+        hooks.addPermissionRow(sid, event.permissionId, event.tool_name, desc)
+      }
       break
     }
     case 'permission-cleared': {
       approvals.clearApproval(event.permissionId)
+      hooks.removePermissionEverywhere(event.permissionId)
       break
     }
     case 'task-complete': {
       scheduleTaskCompleteNotification(event.summary)
+      if (ingest === 'hooks') {
+        const sid = targetSession(event.sessionId)
+        hooks.ingestTaskComplete(sid, event.summary)
+      }
+      break
+    }
+    case 'tool-output': {
+      if (ingest !== 'hooks') break
+      const sid = targetSession(event.sessionId)
+      hooks.ingestToolOutput(sid, event as unknown as Record<string, unknown>)
       break
     }
     case 'stop': {
       const sid = targetSession(event.sessionId)
       session.setActivity(sid, 'idle')
+      if (ingest === 'hooks') {
+        hooks.ingestStop(sid, event as unknown as Record<string, unknown>)
+      }
       break
     }
     case 'error': {
       console.warn('[eventRouter] error:', event.error)
+      if (ingest === 'hooks') {
+        const sid = targetSession(event.sessionId)
+        hooks.ingestError(sid, event.error)
+      }
       break
     }
   }

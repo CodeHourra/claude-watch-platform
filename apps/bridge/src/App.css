@@ -449,3 +449,38 @@ code {
 .pairing-hint-card strong {
   color: var(--accent);
 }
+
+.ingest-toggle {
+  display: inline-flex;
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+  border: 1px solid var(--border-strong);
+  background: var(--surface2);
+}
+
+.ingest-toggle-btn {
+  padding: 0.35rem 0.85rem;
+  font-size: 0.78rem;
+  font-weight: 600;
+  font-family: var(--font);
+  border: none;
+  background: transparent;
+  color: var(--text2);
+  cursor: pointer;
+  min-width: 4.5rem;
+}
+
+.ingest-toggle-btn:hover:not(:disabled) {
+  color: var(--text);
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.ingest-toggle-btn.active {
+  background: var(--accent-dim);
+  color: var(--accent);
+}
+
+.ingest-toggle-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}

@@ -2,6 +2,7 @@ import { create } from 'zustand'
 import type { BridgeStatus } from '@/types/bridge'
 import type { ConnectionStatus, SseState } from '@/types/session'
 import { bridgeService } from '@/services/bridgeService'
+import { useHookTimelineStore } from '@/stores/hookTimelineStore'
 
 interface ConnectionState {
   status: ConnectionStatus
@@ -104,6 +105,7 @@ export const useConnectionStore = create<ConnectionState>()((set, get) => ({
   },
 
   reset: () => {
+    useHookTimelineStore.getState().reset()
     set({ ...initialState })
   },
 }))

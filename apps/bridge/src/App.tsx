@@ -125,6 +125,18 @@ function App() {
     }
   };
 
+  const setIngestPreference = async (value: "pty" | "hooks") => {
+    setBusy(true);
+    try {
+      await api.setIngestPreference(value);
+      await refresh();
+    } catch (e) {
+      setErr(String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
   return (
     <div className="bridge-shell">
       {err && <div className="error">{err}</div>}
@@ -146,7 +158,11 @@ function App() {
         <div className="tab-panel grid-main">
           <div className="stack-col">
             <PairingFocus status={status} onRefreshPairing={refreshPairing} busy={busy} />
-            <StatusPanel status={status} />
+            <StatusPanel
+              status={status}
+              busy={busy}
+              onSetIngestPreference={setIngestPreference}
+            />
             <SessionList sessions={sessions} />
           </div>
           <div className="stack-col">

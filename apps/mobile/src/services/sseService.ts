@@ -1,5 +1,6 @@
 import EventSource from 'react-native-sse'
 import { syncSessionsFromBridge } from '@/services/sessionSync'
+import { summarizeSsePayload } from '@/services/sseDebug'
 import type { BridgeEvent } from '../types/events'
 import { parseSseData } from '../types/events'
 
@@ -24,6 +25,8 @@ const HEARTBEAT_TIMEOUT_MS = 20_000
 const SSE_EVENT_TYPES = [
   'session',
   'tool-output',
+  /** Bridge `cw_pty` narrative stream (terminal mirror). */
+  'pty-raw',
   'pty-output',
   'pty-sync',
   'permission-request',
@@ -127,7 +130,12 @@ export class SseService {
         const e = event as { data?: string | null; lastEventId?: string | null }
         this.resetHeartbeat()
         if (e.lastEventId) this.lastEventId = e.lastEventId
-        const parsed = parseSseData(type, e.data ?? '{}')
+        const raw = e.data ?? '{}'
+        if (__DEV__) {
+          const line = JSON.stringify(summarizeSsePayload(type, raw))
+          console.log(`[sse:push] id=${e.lastEventId ?? ''} ${line}`)
+        }
+        const parsed = parseSseData(type, raw)
         if (parsed) this.config?.onEvent(parsed)
       })
     }
@@ -251,6 +259,10 @@ export class SseService {
       if (body.events) {
         for (const entry of body.events) {
           this.lastEventId = String(entry.id)
+          if (__DEV__) {
+            const line = JSON.stringify(summarizeSsePayload(entry.event, entry.data))
+            console.log(`[sse:poll] id=${entry.id} ${line}`)
+          }
           const parsed = parseSseData(entry.event, entry.data)
           if (parsed) this.config?.onEvent(parsed)
         }
