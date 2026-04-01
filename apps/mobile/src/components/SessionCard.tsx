@@ -1,5 +1,4 @@
 import { View, Text, Pressable, StyleSheet } from 'react-native'
-import { stripTerminalEscapes } from '@/utils/terminalText'
 import type { Session, AgentType } from '@/types/session'
 
 interface Props {
@@ -40,7 +39,6 @@ const statusConfig: Record<string, { label: string; color: string; bg: string }>
 }
 
 export function SessionCard({ session, onPress }: Props) {
-  const lastLine = session.lines.length > 0 ? session.lines[session.lines.length - 1] : null
   const isEnded = session.activity === 'ended'
 
   return (
@@ -62,13 +60,6 @@ export function SessionCard({ session, onPress }: Props) {
           </Text>
         </View>
       </View>
-      {lastLine && (
-        <View style={styles.previewContainer}>
-          <Text style={styles.previewText} numberOfLines={1}>
-            {stripTerminalEscapes(lastLine.text)}
-          </Text>
-        </View>
-      )}
     </Pressable>
   )
 }
@@ -135,17 +126,5 @@ const styles = StyleSheet.create({
   statusText: {
     fontSize: 11,
     fontWeight: '600',
-  },
-  previewContainer: {
-    backgroundColor: '#09090b',
-    borderRadius: 6,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    marginTop: 10,
-  },
-  previewText: {
-    color: '#a1a1aa',
-    fontSize: 12,
-    fontFamily: 'Courier',
   },
 })
