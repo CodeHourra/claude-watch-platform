@@ -1,4 +1,4 @@
-import React, { useCallback, useState } from 'react'
+import React, { useCallback, useRef } from 'react'
 import {
   KeyboardAvoidingView,
   Platform,
@@ -11,8 +11,7 @@ import { useLocalSearchParams, router } from 'expo-router'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useSessionStore } from '@/stores/sessionStore'
 import { ApprovalSheet } from '@/components/ApprovalSheet'
-import { ChatMessageList } from '@/components/ChatMessageList'
-import { TerminalView } from '@/components/TerminalView'
+import { XTermWebView } from '@/components/XTermWebView'
 import { ChatInput } from '@/components/ChatInput'
 import type { AgentType, SessionActivity } from '@/types/session'
 
@@ -50,26 +49,6 @@ function AgentIcon({ agent }: { agent: AgentType }) {
   )
 }
 
-type TabId = 'terminal' | 'chat'
-
-function TabBar({ active, onSelect }: { active: TabId; onSelect: (t: TabId) => void }) {
-  return (
-    <View style={styles.tabBar}>
-      {(['terminal', 'chat'] as const).map((t) => (
-        <Pressable
-          key={t}
-          onPress={() => onSelect(t)}
-          style={[styles.tab, active === t && styles.tabActive]}
-        >
-          <Text style={[styles.tabText, active === t && styles.tabTextActive]}>
-            {t === 'terminal' ? 'Terminal' : 'Chat'}
-          </Text>
-        </Pressable>
-      ))}
-    </View>
-  )
-}
-
 export default function SessionDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>()
   const insets = useSafeAreaInsets()
@@ -77,7 +56,7 @@ export default function SessionDetailScreen() {
     useCallback((s) => s.sessions.get(id ?? ''), [id]),
   )
   const isEnded = session?.activity === 'ended'
-  const [tab, setTab] = useState<TabId>('terminal')
+  const waitingRef = useRef<{ clearWaiting: () => void } | null>(null)
 
   if (!session) {
     return (
@@ -99,14 +78,11 @@ export default function SessionDetailScreen() {
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       keyboardVerticalOffset={0}
     >
-      {/* Header */}
       <View style={styles.header}>
         <Pressable onPress={() => router.back()} hitSlop={12}>
           <Text style={styles.backArrow}>‹</Text>
         </Pressable>
-
         <AgentIcon agent={session.agent} />
-
         <View style={styles.headerInfo}>
           <Text style={styles.displayName} numberOfLines={1}>
             {session.displayName}
@@ -115,20 +91,16 @@ export default function SessionDetailScreen() {
             {session.cwd}
           </Text>
         </View>
-
         <StatusBadge activity={session.activity} />
       </View>
 
-      <TabBar active={tab} onSelect={setTab} />
-
-      {tab === 'terminal' ? (
-        <TerminalView sessionId={session.id} />
-      ) : (
-        <ChatMessageList sessionId={session.id} />
-      )}
+      <XTermWebView
+        sessionId={session.id}
+        onPtyRawReceived={() => waitingRef.current?.clearWaiting()}
+      />
 
       <View style={{ paddingBottom: Math.max(insets.bottom, 8) }}>
-        <ChatInput sessionId={session.id} disabled={isEnded} />
+        <ChatInput sessionId={session.id} disabled={isEnded} waitingRef={waitingRef} />
       </View>
 
       <ApprovalSheet sessionId={id ?? ''} />
@@ -137,31 +109,11 @@ export default function SessionDetailScreen() {
 }
 
 const styles = StyleSheet.create({
-  root: {
-    flex: 1,
-    backgroundColor: '#0c0c0f',
-  },
-  emptyContainer: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-    gap: 16,
-  },
-  emptyText: {
-    color: '#71717a',
-    fontSize: 16,
-  },
-  backBtn: {
-    paddingHorizontal: 16,
-    paddingVertical: 8,
-    borderRadius: 8,
-    backgroundColor: '#27272a',
-  },
-  backBtnText: {
-    color: '#f97316',
-    fontSize: 14,
-    fontWeight: '600',
-  },
+  root: { flex: 1, backgroundColor: '#0c0c0f' },
+  emptyContainer: { flex: 1, justifyContent: 'center', alignItems: 'center', gap: 16 },
+  emptyText: { color: '#71717a', fontSize: 16 },
+  backBtn: { paddingHorizontal: 16, paddingVertical: 8, borderRadius: 8, backgroundColor: '#27272a' },
+  backBtnText: { color: '#f97316', fontSize: 14, fontWeight: '600' },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -171,69 +123,17 @@ const styles = StyleSheet.create({
     borderBottomWidth: StyleSheet.hairlineWidth,
     borderBottomColor: '#27272a',
   },
-  backArrow: {
-    color: '#f97316',
-    fontSize: 28,
-    fontWeight: '300',
-    lineHeight: 28,
-  },
-  agentIcon: {
-    width: 24,
-    height: 24,
-    borderRadius: 6,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  agentLetter: {
-    fontSize: 13,
-    fontWeight: '700',
-  },
-  headerInfo: {
-    flex: 1,
-    marginLeft: 2,
-  },
-  displayName: {
-    color: '#fafafa',
-    fontSize: 15,
-    fontWeight: '600',
-  },
+  backArrow: { color: '#f97316', fontSize: 28, fontWeight: '300', lineHeight: 28 },
+  agentIcon: { width: 24, height: 24, borderRadius: 6, justifyContent: 'center', alignItems: 'center' },
+  agentLetter: { fontSize: 13, fontWeight: '700' },
+  headerInfo: { flex: 1, marginLeft: 2 },
+  displayName: { color: '#fafafa', fontSize: 15, fontWeight: '600' },
   cwd: {
     color: '#71717a',
     fontSize: 10,
     fontFamily: Platform.select({ ios: 'Menlo', default: 'monospace' }),
     marginTop: 1,
   },
-  badge: {
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 10,
-  },
-  badgeText: {
-    fontSize: 10,
-    fontWeight: '700',
-    textTransform: 'uppercase',
-    letterSpacing: 0.5,
-  },
-  tabBar: {
-    flexDirection: 'row',
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: '#27272a',
-  },
-  tab: {
-    flex: 1,
-    alignItems: 'center',
-    paddingVertical: 8,
-  },
-  tabActive: {
-    borderBottomWidth: 2,
-    borderBottomColor: '#f97316',
-  },
-  tabText: {
-    color: '#52525b',
-    fontSize: 13,
-    fontWeight: '600',
-  },
-  tabTextActive: {
-    color: '#fafafa',
-  },
+  badge: { paddingHorizontal: 8, paddingVertical: 3, borderRadius: 10 },
+  badgeText: { fontSize: 10, fontWeight: '700', textTransform: 'uppercase', letterSpacing: 0.5 },
 })
